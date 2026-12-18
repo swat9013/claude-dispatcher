@@ -187,7 +187,7 @@ trigger fix-ci: action が template 変数で始まるので、先頭の skill �
 | `orphan_end` | 前の tick まで生きていた orphan が終わったのを見た (1 行) | `target` |
 | `claim_lost` | 着手宣言の push に負けて、claim を立てずに起動しなかった (§12。tick ごとに、候補 1 件につき 1 行) | `target`・`trigger` |
 | `takeover` | 死んだ loop の着手宣言を乗っ取って claim を立てた (§12。続けて `start` の行) | `target`・`trigger`・`from` (死んだ loop の loop 名) |
-| `inherit` | 生きている orphan (§6) の作業対象に残った死んだ loop の着手宣言を、自分の名前に引き継いだ (§12。claim は立てない。この経路では `takeover` の行を書かない) | `target`・`from` (死んだ loop の loop 名) |
+| `inherit` | 生きている orphan (§6) のために着手宣言を引き継いだ (§12。claim は立てず、`takeover` は書かない) | `target`。置き換えたときだけ `from` (死んだ loop の loop 名)。新しく作ったときは `from` を省く |
 | `taken_over` | 自分の着手宣言が乗っ取られていたのを見た (§12。走っている worker は止め、それ以外の claim は解く) | `target`・`trigger`・`by` (今の持ち主の loop 名。消えていたら空文字列、持ち主の commit message を読めなければ `?`) |
 | `dead_loop` | 他の loop を死んだとみなし、その生存報告と、乗っ取らなかった着手宣言を消した (§12。1 つの loop につき 1 行) | `loop` (死んだ loop の loop 名)・`refs` (消した ref の列) |
 | `slow_listing` | tick か loop の起動時の確認の open な一覧の読み出しが 15 秒を超えた (読み出し 1 回につき 1 行。いつ書くかは §6 の「遅い一覧」) | `kind` (`issue` / `cl`。読んだ置き場の種類)・`place` (置き場。綴りは画面の行の `<置き場>` と同じ) |
@@ -347,11 +347,11 @@ claude-dispatcher loop [--max-concurrent <N>] [--max-five-hour-usage <P>] [--max
 3. workflow 定義を読み直し、事前検査 (§2.9) を通して snapshot を作る。事前検査に落ちた trigger は、手順 6 で再起動せず、手順 7 の評価から外す
    - state dir の `max_concurrent` (§13) があれば読み、その tick の並列上限にする。読めない・1 以上の整数でなければ、その tick を error で終える (`tick` の行の `result` が `error`)。起動 (再起動を含む) をしない。読んだ値が前の tick の並列上限と違えば、人が読む行に `並列上限を変えた` (下の「画面」) を出す
    - coordination board を指した project では、続けて coordination board の突き合わせ (§12) を撃つ。ref を読めなければ、その tick を error で終える (`tick` の行の `result` が `error`)。掃除も起動 (再起動を含む) もしない
-4. 掃除: workspace root の下の `issue-<番号>` と `cl-<番号>` のうち claim が無いものの orphan を確かめ (下の「orphan」)、orphan が生きておらず open な一覧にも無いものを読み直し、終端になっていれば `before_remove` を撃って消す。起動の直後の tick が起動時の掃除を兼ね、以後の tick が、claim を解いた後に終端になったものと消し損ねたものを拾う
-5. 打ち切りを解く: 打ち切った作業対象のうち、終端になったか、打ち切ったときの trigger の述語に当たらなくなったもの (その trigger が workflow 定義から消えたものを含む) の打ち切りを解く。conflict を計算中の CL は、外れたとは数えない
+4. 打ち切りを解く: 打ち切った作業対象のうち、終端になったか、打ち切ったときの trigger の述語に当たらなくなったもの (その trigger が workflow 定義から消えたものを含む) の打ち切りを解く。conflict を計算中の CL は、外れたとは数えない
    - 曖昧な CL になったことでは解かない。曖昧さは open な一覧でしか決まらず、古い一覧で曖昧に見えただけで解けてしまうため (曖昧な間はどの trigger でも起動しないので、保っても起動は遅れない)。曖昧な間も、ほかの作業対象と同じ規則で外れたかを確かめる
    - snapshot に無いか、snapshot で当たらなくなって見えるものは、置き場から 1 件読み直して確かめてから解く (open な一覧の検索は、書き込みの直後に古い結果を返しうるため)。読み直しても当たったままなら解かない。読み直せなければ error の行を残して解かず、次の tick で確かめ直す
    - snapshot で当たったままのものは読み直さない
+5. 掃除: workspace root の下の `issue-<番号>` と `cl-<番号>` のうち claim が無いものの orphan を確かめ (下の「orphan」)、orphan が生きておらず open な一覧にも無いものを読み直し、終端になっていれば `before_remove` を撃って消す。起動の直後の tick が起動時の掃除を兼ね、以後の tick が、claim を解いた後に終端になったものと消し損ねたものを拾う
 6. 再起動: backoff の明けた再起動待ちの claim を、次の「再起動」の規則で起動する
 7. trigger を評価し (§2.4)、候補のうち claim も打ち切りもされておらず orphan も生きていないものを、並列上限から走っている worker と再起動待ちの claim と生きている orphan を引いた数だけ起動する (確かめ待ちの claim と、事前検査に落ちた trigger の再起動待ちの claim は数えない)
    - 起動の直前に、候補を 1 件ずつ読み直す (open な一覧の検索は、書き込みの直後に古い結果を返しうるため)。tracker の種類を問わず読み直す。次のときはその tick では起動せず、起動しなかった分の空きを次の候補に回す。次の tick で候補になれば試み直す
@@ -451,6 +451,7 @@ claude-dispatcher loop [--max-concurrent <N>] [--max-five-hour-usage <P>] [--max
 <時刻> 乗っ取り issue#42 (implement): 死んだ loop host-1a2b3c4d の着手宣言を乗っ取った
 <時刻> 乗っ取られた issue#42 (implement): loop host-5e6f7a8b が着手宣言を持っている
 <時刻> 引き継ぎ issue#46: orphan の claude が動いているので、死んだ loop host-1a2b3c4d の着手宣言を引き継いだ
+<時刻> 引き継ぎ issue#47: orphan の claude が動いているので、着手宣言を作った
 <時刻> 死んだ loop host-1a2b3c4d: 生存報告と着手宣言 1 本を消した
 <時刻> loop を止めた (停止要求 SIGINT)
 ```
@@ -551,12 +552,25 @@ claude が後で終われば、停止要求の後でも worker の終了を待�
 **orphan**: 前の loop が起動した claude が、その loop の止まった後も生きているもの (system.md §7)。止められないまま止まった loop と、落ちた loop が残す。
 
 - loop は claude を起動する前に、`workers/<作業対象>.log` を開いた fd に `LOCK_EX` の flock を掛け、その fd を claude の stdout に渡す。claude (と fd を受け継いだ子孫) が生きている間、lock は外れない
-- tick の手順 4 で、claim の無い workspace ごとに、その作業対象の `workers/<作業対象>.log` を開いて `LOCK_SH|LOCK_NB` を試す。取れない (`EWOULDBLOCK`) なら orphan が生きている。file が無いか、取れればすぐ外して、orphan はいない
+- tick の手順 5 では、system.md §7「orphan」の (B1) が定める作業対象について orphan の生死を確かめる
+- orphan の生死を確かめるときは、作業対象の `workers/<作業対象>.log` を開いて `LOCK_SH|LOCK_NB` を試す
+- orphan の生死を確かめるとき、flock が `EWOULDBLOCK` なら生きていると判定し、worker log が無いか flock を取れたら orphan はいないと判定する
+- orphan の生死を確かめるときに取れた flock はすぐ外す
 - orphan が生きている作業対象は、その tick では workspace を掃除せず、候補にしない。その workspace の branch (手順 7 と同じ読み方) を head に持つ同じ repo の CL も起動しない。並列の枠を 1 つ数える (手順 7 の候補の起動と、再起動の空きの判定の両方)。`after_run` は撃たない
 - 手順 7 で起動しようとする候補は、claim の無い workspace の一覧に無くても、起動の直前に同じ確かめをする。生きていれば起動せず、確かめられなければ `error` の行を残して起動しない (次の tick で試み直す)
 - worker は `after_create`・`before_run` を撃つ前に `LOCK_EX|LOCK_NB` を取る。取れなければ hooks を撃たずに、その attempt を失敗にする (`failure` は、`EWOULDBLOCK` なら `worker log の lock を別の process が持っている (前の claude か、その fd を受け継いだ process が生きている)`、それ以外なら `worker log の lock を取れない: <理由>`)
-- 見つけた tick に `orphan` の行 (§4) を書き、人が読む行に `orphan <作業対象>: 前の loop の claude がまだ動いている` を出す。前の tick まで生きていた orphan が終わっていれば、`orphan_end` の行を書き、人が読む行に `orphan <作業対象> が終わった` を出す。終わった作業対象は、同じ tick から普通の掃除と候補の扱いに戻る
-- 確かめられない (`EWOULDBLOCK` 以外の失敗) か、claim の無い workspace の一覧を読めなければ、どの workspace の claude が生きているかを決められないので、その tick を error で終える (`tick` の行の `result` が `error`、`error` に理由)。掃除も起動 (再起動を含む。tick の外の再起動も、次に確かめられる tick まで試みない) もしない。打ち切りを解く手順 5 は、orphan を確かめる前に済ませる。`要対処` の orphan は前の tick で見たもののまま残す
+- orphan を見つけた tick に、その作業対象の `orphan` の行 (§4) を書く
+- orphan を見つけた tick に、人が読む行に `orphan <作業対象>: 前の loop の claude がまだ動いている` を出す
+- system.md §7 (B6) で持ち越した orphan の終了を確認した tick に、その作業対象の `orphan_end` の行を書く
+- system.md §7 (B6) で持ち越した orphan の終了を確認した tick に、人が読む行に `orphan <作業対象> が終わった` を出す
+- orphan の終了を確認した作業対象は、その tick から普通の掃除の対象に戻す
+- orphan の終了を確認した作業対象は、その tick から普通の候補の扱いに戻す
+- orphan を確かめられない (`EWOULDBLOCK` 以外の失敗) か、claim の無い workspace の一覧を読めなければ、その tick を error で終える (`tick` の行の `result` が `error`、`error` に理由)
+  - 根拠は、どの workspace の claude が生きているかを決められないため
+- orphan を確かめられないか、claim の無い workspace の一覧を読めない tick では、workspace を掃除しない
+- orphan を確かめられないか、claim の無い workspace の一覧を読めない tick では、起動も再起動もしない
+- orphan を確かめられないか、claim の無い workspace の一覧を読めなければ、次に確かめられる tick まで tick の外の再起動も試みない
+- orphan を確かめられないか、claim の無い workspace の一覧を読めない tick では、`要対処` の orphan は system.md §7 (B6) で持ち越した集合のまま残す
 
 exit: 0 = 停止要求で止まった / 1・2・3 = 起動時の検査 (上表)。
 
@@ -1004,11 +1018,28 @@ loop と単発起動は、続けて lock を取った後に最初の生存報告
 1. ref を読み、新しく見た sha の commit message を読む。ref を読めなければ tick を error で終える。commit message を読めない sha は `error` の行を残し、その tick は持ち主を知らないものとして扱う (その作業対象は起動しない・持ち主を死んだとみなさない)
 2. 自分が置いた着手宣言が、sha が違うか消えていれば `taken_over` の行を書き、その claim に「乗っ取られた」を渡す (走っている worker は止め、ほかの claim は `release` の行で解く。`reason` は `taken_over`)。要対処に出す
 3. 自分の loop 名の着手宣言のうち、claim の無い作業対象のものを消す (8 で引き継いだ着手宣言は除く。その sha が変わったか消えていれば、引き継いだ記憶を忘れる。置き換わっていたら `error` の行 (`orphan のために引き継いだ着手宣言が置き換わった (orphan の claude と二重に動きうる)`) を書く)
-4. 自分の知る版より新しい版の ref があれば、その tick は候補を起動せず、再起動を待ち直させ、5 を撃たない。要対処に出す
+4. 自分の知る版より新しい版の ref があれば、その tick は候補を起動せず、再起動を待ち直させ、5 の判定と 8 の引き継ぎの push を見送る。要対処に出す
 5. 生存報告ごとに、sha が変わったのを最後に見た時刻 (初めて見た時刻を含む) から、その報告の `interval` の 3 倍が過ぎていれば、その loop を死んだとみなす。持ち主の生存報告が無い着手宣言は、着手宣言の sha を初めて見た時刻から、自分の生存報告の間隔の 3 倍が過ぎていれば、持ち主を死んだとみなす。時刻は loop 自身の時計で数える
 6. 候補の起動 (§6 の手順 7) で、作業対象に生きている他の loop の着手宣言があれば起動しない。死んだ loop の着手宣言があれば、旧 sha を期待値にして乗っ取る (勝てば `takeover` の行)
 7. 候補の起動の後、死んだ loop の ref を消し (消す ref は system.md §7)、`dead_loop` の行を書く。消すときの負けは行を書かずに読み飛ばす (他の loop が先に消したか乗っ取った)
-8. 7 で、生きている orphan (§6 の「orphan」) の作業対象の死んだ loop の着手宣言は消さず、旧 sha を期待値にした置き換えで自分の loop 名に引き継ぎ、`inherit` の行を書く (ADR 0027)。持ち主の loop 名の hostname の部分 (最後の `-` より前) が自分と同じなら、5 の判定を待たずに死んだとみなして引き継ぐ。負けは行を書かずに読み飛ばす。引き継いだ着手宣言は、その orphan が終わった tick に、§6 の tick の手順 4 の orphan の確かめの後、候補の起動の前に消す。消せなければ `error` の行を残し、消し直すまでその作業対象を起動しない。引き継ぎの push が結果の分からない失敗をしたら、その作業対象を覚えておく。push より前に落ちた (着手宣言の commit を作れない) 失敗は remote に届いていないので覚えない (`error` の行は同じ)。覚えるときは、push の期待値にした旧 sha も覚える。remote に届いていたら、次の tick の 3 で消さずに引き継いだものとして扱う。次の tick の 3 で ref の sha が覚えた旧 sha のままなら、着手宣言の commit message を読まずに届いていないと決めて忘れる (ADR 0031)。ref の sha が旧 sha と違い、その commit message を読めない間は、届いたかを決められないので覚えたままにする。届いたかを決める前に loop が止まるときは、覚えておいた作業対象を引き継いだものと同じに扱い、orphan がまだ生きていれば生存報告を消さず、`error` の行 (`orphan のために引き継いだかもしれない着手宣言を残して止まる (引き継ぎの結果が分からず、orphan の claude が作業を続けうる)`) を書く。止まる時点で orphan が終わっていれば、覚えておいた作業対象は消さずに (sha を知らない) 生存報告を消し、`error` の行 (`orphan のために引き継いだかもしれない着手宣言を残して止まる (引き継ぎの結果が分からず、orphan は終わっていた)`) を書く。このとき着手宣言が remote に届いていると、自分の名前で生存報告の無い着手宣言が残り、他の loop は死を判定するまでその作業対象を起動しない。今の tick の順では、着手宣言の commit message を読める限りこの組み合わせに届かない: 覚えるのは orphan が生きている tick だけで、orphan の生死は次の tick の 3 で覚えたものを決着させた後 (§6 の tick の手順 4) に確かめ直し、突き合わせが落ちた tick は orphan を確かめずに直前の生死を残すため。ref の sha が旧 sha と違い、その commit message を読めないまま orphan が終わってから止まるときは届く。この組み合わせで着手宣言が残ることは受け入れる (ADR 0029)。§6 の tick の手順の順 (突き合わせと orphan の確かめの前後) を変えるときは、commit message を読める限りこの組み合わせに届かないかを見直す。届いたかを決める前に止まるときの 2 つの `error` の行 (`orphan のために引き継いだかもしれない着手宣言を残して止まる (…)`) は、引き継ぎの push が remote に届いておらず、自分の名前の着手宣言が remote に無いときも同じに出る (文言の「かもしれない」はこの不確かさを表す。ADR 0030)。loop が止まるときに直近の tick で orphan がまだ生きていれば、止められない claude を残して止まるときと同じく、着手宣言も生存報告も消さず、作業対象ごとに `error` の行 (`orphan のために引き継いだ着手宣言を残して止まる (orphan の claude が作業を続けうる)`。直近の tick で orphan が終わっていて消せなかったものは括弧の中が `orphan は終わったが消せなかった` で、生存報告はほかに残す理由が無ければ消す) を書く
+8. 7 の掃除では、生きている orphan (§6) の作業対象の着手宣言を残し、system.md §7「orphan のための引き継ぎ」に従う。
+   - 死んだ loop の宣言を置き換えたら `inherit` に `from` を載せる。持ち主の loop 名の hostname の部分 (最後の `-` より前) が自分と同じなら、5 の判定を待たずに死んだとみなす (ADR 0027)
+   - 宣言が無ければ「無いときだけ作る」で push する。通ったら `from` の無い `inherit` を書く (ADR 0034)
+   - どちらの push も負けは行を書かずに読み飛ばす。次の tick で宣言と orphan の生死を確かめ直す
+   - 引き継いだ着手宣言は、その orphan が終わった tick に、§6 の tick の手順 5 の orphan の確かめの後、候補の起動の前に消す。消せなければ `error` の行を残し、消し直すまでその作業対象を起動しない。
+   - 引き継ぎの push の結果が分からない場合は、作業対象、期待値 (旧 sha または宣言なし)、置き換えの場合は旧宣言の持ち主の loop 名を覚える
+   - 引き継ぎで着手宣言の commit を作れず push の前に失敗した場合は、結果不明として覚えない
+   - 引き継ぎで着手宣言の commit を作れず push の前に失敗した場合も、結果不明の失敗と同じ `error` の行を書く
+   - push の前に失敗した場合を覚えない理由は、着手宣言が remote に届いていないため
+   - 次の tick の coordination board の突き合わせの手順 3 で、結果不明の引き継ぎの ref が無いか、置き換え前の旧 sha のままなら、届いていないと決めて忘れる (ADR 0031)
+   - 次の tick の coordination board の突き合わせの手順 3 で、結果不明の引き継ぎの ref があり、置き換え前の旧 sha のままでなければ、commit message を読む
+   - 次の tick の coordination board の突き合わせの手順 3 で、結果不明の引き継ぎを照合して自分の宣言だと分かれば、その sha を引き継いだものとして覚え直す
+   - 次の tick の coordination board の突き合わせの手順 3 で、結果不明の引き継ぎを照合して他の loop の宣言だと分かれば、結果不明の記憶を捨てる
+   - 次の tick の coordination board の突き合わせの手順 3 で、結果不明の引き継ぎの commit message が読めない間は、結果不明のまま覚えておく
+   - 照合で自分の宣言と分かった tick に、結果不明だった引き継ぎ 1 件につき、push の成功時と同じ `inherit` の行と画面の「引き継ぎ」の行を 1 回ずつ出す (§4・§6)
+   - 照合で成立した引き継ぎを記録するとき、期待値が宣言なしなら、`from` を省いて画面に新規作成の行を出す
+   - 照合で成立した引き継ぎを記録するとき、期待値が旧 sha なら、記憶した旧持ち主を `from` と画面の置き換えの行に載せる
+   - 届いたかを決める前に loop が止まるときは、覚えておいた作業対象を引き継いだものと同じに扱い、orphan がまだ生きていれば生存報告を消さず、`error` の行 (`orphan のために引き継いだかもしれない着手宣言を残して止まる (引き継ぎの結果が分からず、orphan の claude が作業を続けうる)`) を書く。止まる時点で orphan が終わっていれば、覚えておいた作業対象は消さずに (sha を知らない) 生存報告を消し、`error` の行 (`orphan のために引き継いだかもしれない着手宣言を残して止まる (引き継ぎの結果が分からず、orphan は終わっていた)`) を書く。このとき着手宣言が remote に届いていると、自分の名前で生存報告の無い着手宣言が残り、他の loop は死を判定するまでその作業対象を起動しない。今の tick の順では、着手宣言の commit message を読める限りこの組み合わせに届かない: 覚えるのは orphan が生きている tick だけで、orphan の生死は次の tick の 3 で覚えたものを決着させた後 (§6 の tick の手順 5) に確かめ直し、突き合わせが落ちた tick は orphan を確かめずに直前の生死を残すため。新しく作られた宣言か置き換わった宣言の commit message を読めないまま orphan が終わってから止まるときは届く。この組み合わせで着手宣言が残ることは受け入れる (ADR 0029)。§6 の tick の手順の順 (突き合わせと orphan の確かめの前後) を変えるときは、commit message を読める限りこの組み合わせに届かないかを見直す。届いたかを決める前に止まるときの 2 つの `error` の行 (`orphan のために引き継いだかもしれない着手宣言を残して止まる (…)`) は、引き継ぎの push が remote に届いておらず、自分の名前の着手宣言が remote に無いときも同じに出る (文言の「かもしれない」はこの不確かさを表す。ADR 0030)。loop が止まるときに直近の tick で orphan がまだ生きていれば、止められない claude を残して止まるときと同じく、着手宣言も生存報告も消さず、作業対象ごとに `error` の行 (`orphan のために引き継いだ着手宣言を残して止まる (orphan の claude が作業を続けうる)`。直近の tick で orphan が終わっていて消せなかったものは括弧の中が `orphan は終わったが消せなかった` で、生存報告はほかに残す理由が無ければ消す) を書く
 
 **生存報告の置き直し** (いつ置き直すかは system.md §9): 落ちるたびに `error` の行 (`生存報告を置けない: <理由>`) を書く。2 回以上続けて落ちたら、状態 file の `heartbeat_failures` (§7.1) に出し、要対処に並べる。置き直しの結果を loop が受け取る前に溜まりすぎて捨てたら、次に結果を受けたとき (か loop が止まるとき) に `error` の行 (`生存報告の置き直しの結果 <N> 件を読まずに捨てた`) を書く。
 

@@ -148,8 +148,8 @@ note bottom of Coordination
   1 つの作業対象の着手宣言は 1 本 (条件付きの push で先着の loop だけが置く)。
   マシンを跨いだ複数の loop が、生存報告を 1 本ずつ置いて同じ issue 置き場を分け合う。
   生存報告が間隔の 3 倍新しくならない loop の着手宣言は、他の loop が乗っ取るか消す。
-  生きている orphan の作業対象の着手宣言は、同じマシンで起動し直した loop が
-  3 倍を待たずに claim を立てずに引き継ぐ (ADR 0027。claim の無い着手宣言はこれだけ)
+  生きている orphan のために同じマシンの loop が claim を立てずに宣言を引き継ぐ。
+  同じマシンの旧宣言は直ちに置き換え、宣言が無ければ無いときだけ作る (ADR 0027・0034)。
 end note
 
 note bottom of Workspace

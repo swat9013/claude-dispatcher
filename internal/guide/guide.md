@@ -32,9 +32,13 @@ claude-dispatcher は、tracker (GitHub・GitLab・Jira Cloud) の issue と CL 
    - worker が作業を終えたら作業対象を trigger から外すよう、action か本文 (共通 prompt) に書く (下の「action が守る約束」)
    - workspace の置き場 (`workspace.root`) が clone の中なら、`.gitignore` に足す。既定の `.claude-dispatcher/workspaces` は clone の中に入る。`setup` は `.gitignore` を書かない
    - **チームで分担するなら、`coordination.remote` を宣言する**: `WORKFLOW.md` に `coordination.remote` (clone の git remote の名前) を書くと、各マシンの loop が、どの作業対象を引き受けたか (着手宣言) と自分が生きていること (生存報告) を、その remote の `refs/dispatcher/` の下に置き合う場所 (coordination board と呼ぶ) ができる。同じ issue 置き場を複数のマシンの loop で分け合うなら、`coordination.remote: origin` のように書いて commit する。書かなければ 1 台で回す
+     - 同じ coordination board を共有するマシンには、それぞれ異なるホスト名を付ける。ホスト名は小文字にし、英数字・ピリオド・アンダースコア・ハイフン以外の文字をアンダースコアに置き換えて比較する。この比較でホスト名が重複するマシン間では、同じ作業対象で worker が重ならないことを保証できない
      - 作業対象ごとに、先に着手宣言を置けた loop だけが worker を起動する。branch・CL・tracker には書かない
      - loop を回す各マシンの clone から、その remote へ push できる必要がある (認証は clone の git の設定をそのまま使う)。読む URL と書く URL が 1 本ずつの同じ URL の remote を指す (`pushurl` を別の repo に向けた remote や、URL が複数の remote は起動時に落ちる。その clone では別の remote 名を足して指す)。ssh の remote は、passphrase や host key の確認を出さない ssh (`ssh -o BatchMode=yes`) で撃つので、agent か鍵の設定で prompt なしに通るようにしておく。`core.sshCommand`・`GIT_SSH_COMMAND`・`GIT_SSH` のどれかを設定していれば、dispatcher は何も足さずにその設定を使う。push は `--no-verify` で撃つので、実装 repo の pre-push hook は通らない
-     - 落ちたマシンの作業対象は、生存報告の間隔 (`polling.interval` と 1 分の長いほう) の 3 倍の後に、生きている loop が拾い直す。ただし落ちた loop の claude (orphan) がまだ動いている作業対象は、同じマシンで loop を起動し直せば、その loop が着手宣言を引き継いで守る。起動し直さない間は、別のマシンが拾い直して作業が重なりうる。network が切れたマシンの worker は、戻ったときに乗っ取られていれば止まり、`要対処` に出る
+     - 落ちたマシンの着手宣言が残っていれば、生きている loop が生存報告の間隔 (`polling.interval` と 1 分の長いほう) の 3 倍を待って作業対象を拾い直す
+     - 落ちた loop の claude (orphan) がまだ動いている作業対象の扱いは、[orphan が残ったとき](#orphan-が残ったとき) を見る
+     - network が切れたマシンが戻ったとき、着手宣言を乗っ取られていれば、その作業対象の worker は止まる
+     - network が切れたマシンが戻ったとき、着手宣言を乗っ取られた作業対象は `要対処` に出る
      - attempt と打ち切りはマシンごとに数える。あるマシンで打ち切った作業対象を、別のマシンが拾い直しうる
      - 版はチームで揃えて上げる。新しい版の loop が置いた ref を見た古い版の loop は、worker を起動せずに `要対処` に出す
      - 試運転 (`loop --dry-run`) は coordination board を読まないので、他のマシンが作業している作業対象も示しうる。`doctor` は coordination board を読めるかを確かめる (push は撃たない)
@@ -64,6 +68,13 @@ workflow 定義に誤りがあれば、試運転・`loop` の起動・`doctor` �
 - 同じ issue 置き場の loop は、同じマシンで 1 本しか起動できない (2 本目と、`run` が走っている間の loop は exit 3 で止まる)。マシンを跨いで分け合うなら `coordination.remote` を書く (上の「導入の流れ」の 2)。書かなければマシンを跨いだ排他は持たないので、1 つの issue 置き場は 1 台から回す
 - `coordination.remote` を書いた project では、loop の起動時に coordination board の remote を解いて読めて、生存報告を置けることを確かめる。落ちれば exit 1 で起動しない
 - loop は自分では起き直さない。端末を閉じた・マシンを再起動した・binary を入れ替えた (走っている loop は起動した時点の binary で回り続ける) ときは、同じコマンドを撃ち直す
+
+### orphan が残ったとき
+
+- 止まった loop の claude (orphan) がまだ作業を続けうるときは、同じマシンで早めに loop を起動し直す
+- coordination board に前の着手宣言が残り、起動し直す前後で比較に使うホスト名が同じなら、起動し直した loop が死の判定を待たずに引き継いで守る
+- 比較に使うホスト名が変わり、前の着手宣言が残っていれば、前の持ち主の死の判定を待つ間に別のマシンの loop が先に作業対象を拾いうる
+- 前の着手宣言がすでに消えていれば、別のマシンが同じ作業対象を拾い、orphan と作業が重なりうる
 
 ### 見る
 
@@ -95,7 +106,12 @@ workflow 定義に誤りがあれば、試運転・`loop` の起動・`doctor` �
 2. 待てないときは、もう一度停止要求を送る。走っている worker を止めて止まる
    - claude に SIGKILL を送れず止められなかった worker は、claude が終わるまでは終わりを待たない。log.jsonl に `claude を止められない` の `error` の行が出て、claude の pid と workspace の path が載る。loop が止まるまでに claude が終われば、止めた worker と同じく後始末をして止まる。終わらなければ `claude を止められないまま止まる` の `error` の行も出る (止まる間際に claude が終わったときは、pid の無い `after_run を待たずに止まる` の行が出る。その workspace は片付ける)。`止められないまま止まる` の行が出ても、loop は起動し直してよい。残った claude (orphan) が終わるまで、次の loop はその workspace を消さず、その作業対象で worker を起動しない。急ぐならその pid の claude を止める。loop が落ちて claude が残ったときも同じ
    - coordination board を指していて、`orphan のために引き継いだ着手宣言を残して止まる (…)` か `orphan のために引き継いだかもしれない着手宣言を残して止まる (…)` の行が出たら、どうするかは括弧の中の理由 (orphan の claude が作業を続けうるか、終わったか) で決まる
-     - 括弧の中が orphan の claude が作業を続けうると言う行 (`orphan の claude が作業を続けうる`・`引き継ぎの結果が分からず、orphan の claude が作業を続けうる`) なら、同じマシンで早めに loop を起動し直す。起動し直さないと、生存報告の間隔の 3 倍の後に別のマシンの loop がその作業対象を拾い、orphan と作業が重なりうる
+     - 括弧の中が orphan の claude が作業を続けうると言う行 (`orphan の claude が作業を続けうる`・`引き継ぎの結果が分からず、orphan の claude が作業を続けうる`) なら、[orphan が残ったとき](#orphan-が残ったとき) の手順に従う
+     - orphan の claude が作業を続けうるとき、別のマシンの loop がその作業対象を拾う時期は、残った着手宣言によって変わる
+       - 引き継ぎが届き、止まった loop の着手宣言と生存報告が残っていれば、別のマシンの loop はその生存報告が間隔の 3 倍新しくならないのを見てから拾いうる
+       - 引き継ぎが届かず旧宣言が残っていれば、別のマシンの loop は旧持ち主を死んだと判定した後の起動判定で拾いうる
+       - 着手宣言が残っていなければ、別のマシンの loop は次の起動判定で拾いうる
+     - orphan の claude が作業を続けうるときは、どの場合も別のマシンの loop と作業が重なりうる
      - 括弧の中が orphan は終わったと言う行 (`引き継ぎの結果が分からず、orphan は終わっていた`・`orphan は終わったが消せなかった`) なら、orphan は終わっているので作業は重ならない。その後どうなるかは行ごとに次のとおり
        - `引き継ぎの結果が分からず、orphan は終わっていた`: 引き継ぎが coordination board に届いていれば、止まった loop の名前で生存報告の無い着手宣言が残り、生存報告の間隔の 3 倍の後に生きている loop がその作業対象を拾うか着手宣言を消すまで、その作業対象は起動されない。このとき、生きている loop が他に無ければ、loop を起動し直すと、その loop (loop 名は起動ごとに新しい) が拾うか消す。生きている loop が他にあれば、起動し直しても早くは拾われず、待てば拾われるので、することは無い
        - `orphan は終わったが消せなかった`: 着手宣言が coordination board に残る。起動し直した loop (loop 名は起動ごとに新しい) にも他のマシンの loop にも、持ち主の死んだ着手宣言に見え、orphan が終わっているので引き継がれない。生存報告の間隔の 3 倍の後に生きている loop がそれを消すまで、その作業対象は起動されない。生きている loop が他に無ければ、loop を起動し直すと、その loop が消す。生きている loop が他にあれば、起動し直しても早くは消えないので、することは無い

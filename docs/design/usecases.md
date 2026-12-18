@@ -237,8 +237,11 @@ Cockburn『ユースケース実践ガイド』(Writing Effective Use Cases) の
 - **Scope**: dispatcher (機械システム)
 - **Level**: user-goal (sea)
 - **Trigger**: チームが、同じ issue 置き場を複数のマシンの loop で二重に起動せずに分け合いたい
-- **事前条件**: workflow 定義に、coordination board にする git remote の名前 (`coordination.remote`) が commit されている。各マシンの clone が、その名前の git remote へ push できる
-- **成功保証**: 1 つの作業対象の worker は、どの時点でもいずれか 1 台の loop だけが起動する (乗っ取りの直後の、まれな二重実行を除く)。落ちたマシンの作業対象は、生存報告の間隔の 3 倍の後に、生きている loop が拾い直す。ただし落ちた loop の orphan の claude が生きている作業対象は、同じマシンで起動し直した loop が着手宣言を引き継ぎ、別のマシンの loop は拾わない (同じマシンで起動し直さない間は拾いうる。ADR 0027)
+- **事前条件**:
+  - workflow 定義に、coordination board にする git remote の名前 (`coordination.remote`) が commit されている
+  - 各マシンの clone が、`coordination.remote` で指定した git remote へ push できる
+  - coordination board を共有する各マシンは system.md §4 (B4) の hostname の一意性を満たす
+- **成功保証**: 同じ作業対象に worker を起動できるのは、着手宣言を置けた 1 台だけ。落ちたマシンの作業対象は、生存報告の間隔の 3 倍の後に、生きている loop が拾い直す。生きている orphan のために同じマシンで起動し直した loop が着手宣言を引き継ぎ、生存報告を更新している間は、別のマシンは拾わない。乗っ取りの直後や、引き継ぎより先に別のマシンが着手宣言を作った場合は二重実行が起こりうる (ADR 0011・0027・0034)
 
 **Main Success Scenario**
 
@@ -257,6 +260,10 @@ Cockburn『ユースケース実践ガイド』(Writing Effective Use Cases) の
   - 4a1. dispatcher は claim を立てず、log に行を残すだけで step 3 へ戻る
 - **3a.** 他のマシンの loop の生存報告が、間隔の 3 倍新しくならない (そのマシンが落ちた)
   - 3a1. dispatcher はその loop を死んだとみなす。その着手宣言の作業対象が候補になれば、旧 sha を期待値にした置き換えで乗っ取って起動し、残りの着手宣言と生存報告を消す。そのマシンで起動し直した loop が、生きている orphan の作業対象の着手宣言を引き継いでいれば、引き継いだ loop は生きているので乗っ取らない
+  - 3a2. 着手宣言が消された後に元のマシンの loop が生きている orphan を確認したら、着手宣言が無いことを条件に作り直す
+  - 3a3. 別の loop が先に着手宣言を置いて条件付き作成に負けたら、元のマシンの loop はその宣言を上書きも削除もしない
+  - 3a4. 条件付き作成に負けた元のマシンの loop は、次の tick の step 3 へ戻り、以降の死の判定と置き換えは system.md §7「orphan のための引き継ぎ」に従う
+  - 3a5. 条件付き作成に成功した元のマシンの loop は、次の tick の step 3 へ戻り、orphan が終わったときに自分の着手宣言を消す
 - **3b.** 自分の着手宣言が乗っ取られていた (network が切れて、生きたまま死んだとみなされた)
   - 3b1. dispatcher はその作業対象の worker を止めて claim を解き、要対処に出す。運用者は止まる前に push された成果を確かめる
 - **3c.** coordination board に、自分の知る版より新しい版の ref がある (他のメンバーが dispatcher を先に上げた)
