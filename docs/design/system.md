@@ -209,7 +209,7 @@ trigger は、作業対象に対する述語と action の組。workflow 定義�
   - 完了した作業対象は trigger から外れているので、再び当たらない
   - 当たったまま残った作業対象は、retry (§7) が扱う
 
-- 見直し条件: `log.jsonl` で `earlier_trigger` の `recheck_skip` の後に、同じ tick で同じ対象・trigger の `start` が出た件数。1 件でもあれば、起動直前に trigger の宣言順を確かめる規則を見直す
+- 見直し条件: `log.jsonl` の `reason` が `earlier_trigger` の `recheck_skip` ごとに、その tick を締めくくる `tick.launched` に同じ `target` が載った件数。1 件でもあれば、起動直前に trigger の宣言順を確かめる規則を見直す。同じ loop の記録を行順に読み、次の `tick` 行を使う。対応する `tick` 行が残っていない場合は集計から外す
 
 ## 7. 起動・retry・打ち切り
 
@@ -399,7 +399,7 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - worker は repo を編集できるので、自分が次に起動される trigger を書き換えうる
   - dispatcher はこれを防がない (ADR 0009)
 
-- 見直し条件: `log.jsonl` の `tick.blocked` に載った trigger で、同じ tick に `start` が出た件数。1 件でもあれば、事前検査で落ちた trigger を起動から外す規則を見直す
+- 見直し条件: 置かない (`log.jsonl` の `tick.launched` には新規起動の作業対象だけが載り、trigger と再起動は載らない。`start` は worker が起動してから記録され、起動・再起動を決めた tick を示さないため、`tick.blocked` に載った trigger で同じ tick に起動・再起動を決めた件数を数えられない)
 
 ## 9. 駆動
 

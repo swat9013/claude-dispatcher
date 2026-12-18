@@ -93,10 +93,10 @@ workflow 定義に誤りがあれば、試運転・`loop` の起動・`doctor` �
 
 1. loop に停止要求を送る (端末なら Ctrl+C。SIGINT・SIGTERM・SIGHUP のどれでもよい)。新しい起動と再起動をやめ、走っている worker が終わるのを待って止まる。worker が走っていなければすぐ止まる
 2. 待てないときは、もう一度停止要求を送る。走っている worker を止めて止まる
-   - claude に SIGKILL を送れなかったときは、log.jsonl の `claude を止められない` の行に起動時の pid と workspace が載る。pid は再利用されるので、この番号だけで process を止めない
+   - claude に SIGKILL を送れなかったときは、log.jsonl の `claude を止められない` の行に起動時の pid と workspace が載る
    - loop が止まるときに claude が残っていれば、log.jsonl に `claude を止められないまま止まる (pid <pid>, workspace <path>)` と出る。停止を決めた後に claude が終わったときは、`止められなかった claude は終わったが、after_run を待たずに止まる (workspace <path>)` と出る
    - loop は起動し直してよい。次の loop は残った claude (orphan) が終わるまで、その workspace を消さず、その作業対象で worker を起動しない。loop が落ちたときも同じ
-   - workspace を使い続けている process を確かめるには、`claude-dispatcher paths --json` の `state_dir` と、再起動後の `status` の `orphan` の行が示す worker log の相対 path をつなぎ、`lsof "<worker log の絶対 path>"` でその log を開いている process を調べる。止める必要があれば、その一覧で対象の claude や子孫 process を確かめてから止める
+   - 停止時の log に載る pid も、再起動後の `status` の `orphan` の行が参照する `start` の pid も、起動時の番号で再利用されうる。process を止める前に、`claude-dispatcher paths --json` の `state_dir` と `orphan` の行にある worker log の相対 path をつなぎ、`lsof "<worker log の絶対 path>"` でその log を開いている process を調べる。止める必要があれば、その一覧で対象の claude や子孫 process を確かめてから止める
    - coordination board を指していて、`orphan のために引き継いだ着手宣言を残して止まる (…)` か `orphan のために引き継いだかもしれない着手宣言を残して止まる (…)` の行が出たら、どうするかは括弧の中の理由 (orphan の claude が作業を続けうるか、終わったか) で決まる
      - 括弧の中が orphan の claude が作業を続けうると言う行 (`orphan の claude が作業を続けうる`・`引き継ぎの結果が分からず、orphan の claude が作業を続けうる`) なら、同じマシンで早めに loop を起動し直す。起動し直さないと、生存報告の間隔の 3 倍の後に別のマシンの loop がその作業対象を拾い、orphan と作業が重なりうる
      - 括弧の中が orphan は終わったと言う行 (`引き継ぎの結果が分からず、orphan は終わっていた`・`orphan は終わったが消せなかった`) なら、orphan は終わっているので作業は重ならない。その後どうなるかは行ごとに次のとおり
