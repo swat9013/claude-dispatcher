@@ -74,8 +74,8 @@ workflow 定義に誤りがあれば、試運転・`loop` の起動・`doctor` �
 - 別の端末からは `claude-dispatcher status` で見る。loop が書き出す状態 file を描くだけで、何も書かず、tracker の CLI も撃たない
   - 見出しの 1 行目は loop が生きているか (`loop 稼働中` / `loop 停止待ち` / `loop なし`)、2 行目は次の tick・今の並列上限・直近の tick の結果
   - 3 行目は 5 時間と週の使用率。起動を止めている間は再開の時刻も出る
-  - loop が止まった後 (`loop なし`) は見出しだけを描く。停止時に claude の終了を確認できなかった workspace は log.jsonl の `error` の行 `claude の終了を確認できずに止まる (workspace <path>)` で読む
-  - `workers` に走っている worker と再起動待ちを (段階・経過・最新の活動を含む)、`要対処` に打ち切り・曖昧な CL・事前検査に落ちた trigger・止められない worker (SIGKILL を送れず claude の終了通知をまだ受けていない。段階は `unstopped` で、pid と workspace の path を出す)・orphan (前の loop が止まった後も動いている claude。終わるまでその作業対象では起動しない)・使用率を読めない (worker の stream の使用率の形式が変わった。リセットを待っても解けず、読める使用率が届くまで起動を止めるので、dispatcher を上げて loop を起動し直す) を解き方とともに並べる。`coordination.remote` を書いた project では、乗っ取られた作業対象 (worker を止めたので、止まる前に push された成果を確かめる)・続けて落ちている生存報告・新しい版の ref (dispatcher を上げる) も並べる
+  - loop が止まった後 (`loop なし`) は見出しだけを描く。停止時に claude を止められなかった workspace は log.jsonl の `error` の行で確かめる (下の「止める」)
+  - `workers` に走っている worker と再起動待ちを (段階・経過・最新の活動を含む)、`要対処` に打ち切り・曖昧な CL・事前検査に落ちた trigger・止められない worker (SIGKILL を送れず claude が終わっていない。段階は `unstopped` で、pid と workspace の path を出す)・orphan (前の loop が止まった後も動いている claude。終わるまでその作業対象では起動しない)・使用率を読めない (worker の stream の使用率の形式が変わった。リセットを待っても解けず、読める使用率が届くまで起動を止めるので、dispatcher を上げて loop を起動し直す) を解き方とともに並べる。`coordination.remote` を書いた project では、乗っ取られた作業対象 (worker を止めたので、止まる前に push された成果を確かめる)・続けて落ちている生存報告・新しい版の ref (dispatcher を上げる) も並べる
 - 置き場は `claude-dispatcher paths --json` で引く。何も書かず、tracker の CLI も撃たない
 
 | key | 中身 |
@@ -94,8 +94,9 @@ workflow 定義に誤りがあれば、試運転・`loop` の起動・`doctor` �
 1. loop に停止要求を送る (端末なら Ctrl+C。SIGINT・SIGTERM・SIGHUP のどれでもよい)。新しい起動と再起動をやめ、走っている worker が終わるのを待って止まる。worker が走っていなければすぐ止まる
 2. 待てないときは、もう一度停止要求を送る。走っている worker を止めて止まる
    - claude に SIGKILL を送れなかったときは、log.jsonl の `claude を止められない` の行に起動時の pid と workspace が載る。pid は再利用されるので、この番号だけで process を止めない
-   - loop が停止を決めるまでに claude の終了通知を受けたら、後始末を待って止まる。未受信なら `claude の終了を確認できずに止まる` と記録して待たずに止まる。既に claude が終わっていても後始末が済んだとは限らない
+   - loop が止まるときに claude が残っていれば、log.jsonl に `claude を止められないまま止まる (pid <pid>, workspace <path>)` と出る。停止を決めた後に claude が終わったときは、`止められなかった claude は終わったが、after_run を待たずに止まる (workspace <path>)` と出る
    - loop は起動し直してよい。次の loop は残った claude (orphan) が終わるまで、その workspace を消さず、その作業対象で worker を起動しない。loop が落ちたときも同じ
+   - workspace を使い続けている process を確かめるには、`claude-dispatcher paths --json` の `state_dir` と、再起動後の `status` の `orphan` の行が示す worker log の相対 path をつなぎ、`lsof "<worker log の絶対 path>"` でその log を開いている process を調べる。止める必要があれば、その一覧で対象の claude や子孫 process を確かめてから止める
    - coordination board を指していて、`orphan のために引き継いだ着手宣言を残して止まる (…)` か `orphan のために引き継いだかもしれない着手宣言を残して止まる (…)` の行が出たら、どうするかは括弧の中の理由 (orphan の claude が作業を続けうるか、終わったか) で決まる
      - 括弧の中が orphan の claude が作業を続けうると言う行 (`orphan の claude が作業を続けうる`・`引き継ぎの結果が分からず、orphan の claude が作業を続けうる`) なら、同じマシンで早めに loop を起動し直す。起動し直さないと、生存報告の間隔の 3 倍の後に別のマシンの loop がその作業対象を拾い、orphan と作業が重なりうる
      - 括弧の中が orphan は終わったと言う行 (`引き継ぎの結果が分からず、orphan は終わっていた`・`orphan は終わったが消せなかった`) なら、orphan は終わっているので作業は重ならない。その後どうなるかは行ごとに次のとおり

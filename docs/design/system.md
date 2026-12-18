@@ -31,6 +31,8 @@ CLI の subcommand は、役割で 3 群に分かれる。
 | worker (LLM) | ← 起動される / → stream | loop の子 process。action を実行し、結果は外部 store と workspace に残す。loop へは stream (進行の event) を流すだけで、問い合わせの往復は持たない |
 | 人間 | → | workflow 定義を書き、triage と、自分の手に残した merge を行う。機械システムとの接点は次のものだけ<br>- `loop` の起動と停止<br>- loop の画面・`status`・log の読み<br>- `doctor` |
 
+- 見直し条件: 置かない (CLI・worker・人・外部 store の責務の切り方を比較できる量が実行記録に無い)
+
 ## 2. 全体図
 
 ```
@@ -54,6 +56,8 @@ CLI の subcommand は、役割で 3 群に分かれる。
         └─ 状態 file・log を書く ──▶ status / loop の画面
 ```
 
+- 見直し条件: 置かない (図は各節の規則と接点を示す。見直しは規則を持つ節の条件に従う)
+
 ## 3. 解く問題と解き方
 
 issue や CL を起点に無人で作業を回す機構は、次の 4 つの失敗に陥りやすい。
@@ -72,6 +76,8 @@ issue や CL を起点に無人で作業を回す機構は、次の 4 つの失�
   - 起動し直した loop は外部 store を読み直すので、drift は tick を跨いで残らない
 - **起動は trigger の宣言で決定的に決める**。判断する役を別に置かないので、往復は生まれない
 - **判断が要ること (見送る・人へ返す) は action が行う**。判断の根拠は成果物 (CL 説明文・コメント) に残す
+
+- 見直し条件: 置かない (以前の判断と起動時の外部 store の状態を対にした記録が無く、食い違いによる誤起動を数えられない)
 
 ## 4. 状態の表現
 
@@ -120,6 +126,8 @@ dispatcher は、状態の意味を定めない。issue の label が何を表�
 - **attempt と打ち切りは loop ごとに数え、マシンを跨いで共有しない**。打ち切った作業対象は、claim を解くので着手宣言も消える。マシン A が打ち切った作業対象を、マシン B の loop が attempt 1 から拾い直しうる
 - **試運転 (§9) は coordination board を読みも書きもしない**。他のマシンの loop が持つ作業対象も、起動するはずの作業対象として示しうる
 
+- 見直し条件: 置かない (状態ごとの置き場・書き手・寿命の割り当てを比較できる量が実行記録に無い)
+
 ## 5. 機械と LLM の線
 
 | 主体 | やってよいこと | やらないこと |
@@ -134,6 +142,8 @@ dispatcher は、状態の意味を定めない。issue の label が何を表�
 - **workflow 定義の loud な検査** (§8): 誤りを黙って通さない
 
 誤った trigger が起こしうる最悪の事態は「当たるべきでない作業対象へ worker を起動すること」で、その先で何をするかは action の文面が決める。
+
+- 見直し条件: 置かない (実行記録だけでは、外部 store の書き込みや見送りの判断を担った主体を特定できない)
 
 ## 6. trigger
 
@@ -198,6 +208,8 @@ trigger は、作業対象に対する述語と action の組。workflow 定義�
 - **dedup は持たない**
   - 完了した作業対象は trigger から外れているので、再び当たらない
   - 当たったまま残った作業対象は、retry (§7) が扱う
+
+- 見直し条件: `log.jsonl` で `earlier_trigger` の `recheck_skip` の後に、同じ tick で同じ対象・trigger の `start` が出た件数。1 件でもあれば、起動直前に trigger の宣言順を確かめる規則を見直す
 
 ## 7. 起動・retry・打ち切り
 
@@ -387,6 +399,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - worker は repo を編集できるので、自分が次に起動される trigger を書き換えうる
   - dispatcher はこれを防がない (ADR 0009)
 
+- 見直し条件: `log.jsonl` の `tick.blocked` に載った trigger で、同じ tick に `start` が出た件数。1 件でもあれば、事前検査で落ちた trigger を起動から外す規則を見直す
+
 ## 9. 駆動
 
 - **loop が tick を周期ごとに回す**
@@ -437,6 +451,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - open な一覧は、起動時の確認で読んだものがあればそれを snapshot に使う (tick の「workflow 定義を読み直してから snapshot を作る」順の例外。snapshot のために一覧を読み直さないため)
   - state dir に何も書かない。coordination board を読みも書きもしない (§4)
 
+- 見直し条件: `log.jsonl` の `error` が示す、生存報告の置き直しの結果を読まずに捨てた件数。1 件でもあれば、置き直しの結果を loop が受け取る規則を見直す
+
 ## 10. worker に渡すもの
 
 - **user prompt は、当たった trigger の action を描画したもの**
@@ -451,6 +467,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
 - **dispatcher 本体は、worker の作業規約を持たない**
   - 作業規約は、各 project の workflow 定義の共通 prompt が持つ
   - 例: レビューの通し方・人への引き渡しの書き方・残タスクを起票するときの label・gh の撃ち方
+
+- 見直し条件: 保存期間内の transcript を対象とした監査で、`log.jsonl` の `start.session_id` から対応する transcript を一意に特定できなかった件数。1 件でもあれば、session id の発行と worker への受け渡しを見直す
 
 ## 11. 配布と外部依存
 
@@ -467,6 +485,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - `cl.approved` に action を当てている (merge を worker に任せうる)
   - CL 側の trigger に、head branch の pattern・label・同じ repo の branch のどの絞り込みも無い (人の CL や fork の CL に worker を送りうる)
 
+- 見直し条件: 同じ release tag・OS・アーキテクチャについて、GitHub Releases と Homebrew cask から導入した binary の `--version` の実行記録で、版または commit が一致しなかった件数。1 件でもあれば、release と tap 更新の結び付けを見直す
+
 ## 12. スコープ外
 
 - **merge 後の deploy**
@@ -479,6 +499,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - Jira は Jira Cloud の issue 置き場だけを扱う。Jira に CL 置き場は無いので、`cl:` で GitHub か GitLab の CL 置き場をかならず宣言する。project の CL 置き場はちょうど 1 つ (ADR 0015)
   - Jira Data Center / Server は扱わない (acli が Jira Cloud だけを扱う)
 - **1 つの Jira project を複数の repo で分けて回す区分** (component・JQL・board): 1 つの Jira project は 1 本の loop と 1 つの実装 repo で回す。同じ project の 2 本目の loop は scope key の lock で止まる (§9)
+
+- 見直し条件: 置かない (範囲外の機能に対する需要や取り込む効果は、現行の実行記録から測れない)
 
 ## 13. CLI の seam
 
@@ -535,3 +557,5 @@ CLI の中で、呼び出し側から中身を隠す部品と、差し替えの�
   - 本番の adapter は git、テストの adapter は ref と条件付きの更新だけを持つ in-memory。black-box テストは PATH の git の stub で、git に渡す引数を確かめる
   - 起動時の確認 (formats.md §12) と `doctor` は、remote を解いて読めるかを確かめるだけなので、この口を通さず git の `coord.Remote` を直に撃つ
 - **trigger の評価は、正規化した作業対象だけを見る**。adapter の生の応答を覗かない (SPEC §11.2)
+
+- 見直し条件: 置かない (provider を追加したときの変更範囲や、差し替えの口の適否は、コード差分で確認する判断であり、実行記録から測れない)

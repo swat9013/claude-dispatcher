@@ -194,7 +194,11 @@ Cockburn『ユースケース実践ガイド』(Writing Effective Use Cases) の
   - 3a1. loop は走っている worker の process group を止め、hooks を撃ち、止めた作業対象を log に残して step 4 へ進む
   - 3a2. 止められた worker が途中まで書いた成果は、workspace と remote branch に残る。次に起動した loop は、trigger に当たったままなら同じ workspace で続きから始める
 - **3b.** stall・上限時間・終端・2 回目の停止要求で SIGKILL を送れなかった
-  - 3b1. loop が停止を決めるまでに claude の終了通知を受ければ、3a1 と同じく後始末を待つ。未受信なら、終了未確認と workspace を log に残して step 4 へ進む。運用者は loop を起動し直してよい。次の loop は orphan が終わるまでその workspace を残し、その作業対象で worker を起動しない (system.md §7)
+  - 3b1. loop は step 3 の待機を続け、ほかの worker を待つ間に claude の終了通知を受けた worker も、後始末が済んで worker が終わるまで待つ
+  - 3b2. 待つ worker がいなくなり停止を決めた時点で、loop は終了通知が未受信の worker ごとに終了未確認と workspace を log に残し、step 4 へ進む
+  - 3b3. 運用者は loop を起動し直してよい
+  - 3b4. 次の loop は orphan が終わるまでその workspace を残す (system.md §7)
+  - 3b5. 次の loop は orphan が終わるまでその作業対象で worker を起動しない (system.md §7)
 
 ## UC-7 trigger と action を 1 件で確かめる (単発起動)
 

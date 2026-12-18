@@ -123,24 +123,25 @@ Abandoned --> [*] : loopの終了
 ' uncovered: Running x admissionが閉じている — admission control は起動と再起動だけを止め、走っている worker は止めない
 ' 止めている
 ' uncovered: Stopping x 候補になる — claim されている作業対象は候補にならない (§4 の候補の定義)
-' uncovered: Stopping x 終端の観測 — 止めている worker の作業対象は読み直さず、worker が終わるのを待つ (止められない worker は claude終了通知を受けた後、後始末を経て worker終了 か stall上限 か 上限時間 で受ける)
-' uncovered: Stopping x trigger外れの観測 — 止めている worker の作業対象は読み直さず、worker が終わるのを待つ (止められない worker は claude終了通知を受けた後、後始末を経て worker終了 か stall上限 か 上限時間 で受ける)
-' uncovered: Stopping x 当たったままの観測 — 止めている worker の作業対象は読み直さず、worker が終わるのを待つ (止められない worker は claude終了通知を受けた後、後始末を経て worker終了 か stall上限 か 上限時間 で受ける)
-' uncovered: Stopping x 当たるか未決 — 止めている worker の作業対象は読み直さず、worker が終わるのを待つ (止められない worker は claude終了通知を受けた後、後始末を経て worker終了 か stall上限 か 上限時間 で受ける)
-' uncovered: Stopping x 読み直しの失敗 — 止めている worker の作業対象は読み直さず、worker が終わるのを待つ (止められない worker は claude終了通知を受けた後、後始末を経て worker終了 か stall上限 か 上限時間 で受ける)
+' 止めている worker の終了待ちと後始末の規則は system.md §7 を参照
+' uncovered: Stopping x 終端の観測 — 止めている worker の作業対象は読み直さない
+' uncovered: Stopping x trigger外れの観測 — 止めている worker の作業対象は読み直さない
+' uncovered: Stopping x 当たったままの観測 — 止めている worker の作業対象は読み直さない
+' uncovered: Stopping x 当たるか未決 — 止めている worker の作業対象は読み直さない
+' uncovered: Stopping x 読み直しの失敗 — 止めている worker の作業対象は読み直さない
 ' uncovered: Stopping x backoffの明け — backoff を待つのは再起動待ちだけ
 ' uncovered: Stopping x 空きが無い — 空きを待つのは起動と再起動だけ
-' uncovered: Stopping x 曖昧なCL — 止めている worker の作業対象は読み直さず、worker が終わるのを待つ (止められない worker は claude終了通知を受けた後、後始末を経て worker終了 か stall上限 か 上限時間 で受ける)
-' uncovered: Stopping x branchの重なり — 止めている worker の作業対象は読み直さず、worker が終わるのを待つ (止められない worker は claude終了通知を受けた後、後始末を経て worker終了 か stall上限 か 上限時間 で受ける)
+' uncovered: Stopping x 曖昧なCL — 止めている worker の作業対象は読み直さない
+' uncovered: Stopping x branchの重なり — 止めている worker の作業対象は読み直さない
 ' uncovered: Stopping x 事前検査に落ちた — 既に止めているので、起動を止める検査は関わらない
 ' uncovered: Stopping x workflow定義を採れない — 既に止めているので、起動を止める検査は関わらない
 ' uncovered: Stopping x 停止要求1回目 — 既に止めている
 ' uncovered: Stopping x 停止要求2回目 — 既に止めている
-' uncovered: Stopping x 先のtriggerに当たる — 止めている worker の作業対象は読み直さず、worker が終わるのを待つ (止められない worker は claude終了通知を受けた後、後始末を経て worker終了 か stall上限 か 上限時間 で受ける)
+' uncovered: Stopping x 先のtriggerに当たる — 止めている worker の作業対象は読み直さない
 ' uncovered: Stopping x 着手宣言に負けた — 着手宣言は claim を立てる前にだけ push する
 ' uncovered: Stopping x 新しい版のref — 既に止めているので、起動を止める検査は関わらない
 ' uncovered: Stopping x admissionが閉じている — 既に止めているので、起動を止める判定は関わらない
-' uncovered: Stopping x triggerの削除 — 止めている worker は trigger を見ずに終わるのを待つ。止められて終われば claim を解き、止める前に終わっていれば起動したときの trigger で終わりを確かめる (止められない worker は claude終了通知を受けた後、後始末を経て worker終了 か stall上限 か 上限時間 で受ける)
+' uncovered: Stopping x triggerの削除 — 止めている worker は trigger を見ない (終了後の処理は worker終了 の遷移と system.md §7 を参照)
 ' 終わりを確かめ待ち
 ' uncovered: AwaitingVerification x 候補になる — claim されている作業対象は候補にならない (§4 の候補の定義)
 ' uncovered: AwaitingVerification x worker終了 — worker は既に終わっている
