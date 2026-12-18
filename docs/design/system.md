@@ -113,6 +113,9 @@ dispatcher は、状態の意味を定めない。issue の label が何を表�
 - **coordination board は、workflow 定義のある clone の git remote の名前で指す**。名前はその clone で解き、URL と認証はその clone の設定 (`git remote`・credential helper・ssh の鍵) をそのまま使う。dispatcher は認証を持たない。読む URL と書く URL (`pushurl`・`pushInsteadOf`) が違うか、どちらかが複数ある remote は使えない (自分の置いた ref を読めない・push の勝ち負けが読む URL の状態と食い違う) ので、起動時の確認で落とす
 - **ref は scope dir (formats.md §1) の 1 段の下に置く**。着手宣言は作業対象ごとに 1 本 (`refs/dispatcher/<scope dir>/claims/<作業対象>`)、生存報告は loop ごとに 1 本 (`refs/dispatcher/<scope dir>/loops/<loop 名>`)。どちらも空の tree の commit を指し、形式の版・持ち主の loop 名・生存報告の間隔は commit message に書く (綴りは formats.md §12)
 - **loop 名は `<hostname を無害化したもの>-<乱数 8 hex>`** で、起動ごとに新しくする。無害化は scope dir と同じ規則 (formats.md §1)。起動し直した loop を、前の loop と別の持ち主として扱う (前の loop の着手宣言を、落ちた loop のものとして片付ける)
+- (B4) 運用者は、同じ coordination board を共有する別々のマシンに、無害化した後も異なる hostname を付ける。
+- (B5) 無害化した hostname が重複するマシン間では、着手宣言による二重起動の防止を保証しない。
+  - hostname が重複すると、一方の loop が他方の生きている loop を同じマシンの旧 loop とみなし、orphan のための引き継ぎで着手宣言を置き換えうる (§7、ADR 0027)。
 - **先着は条件付きの push で決める**。候補を起動するときは、着手宣言を「ref が無いときだけ作る」で push し、通った loop だけが claim を立てて worker を起動する。負けたら claim を立てず、log に行を残すだけにする (他のマシンが作業しているのは正常な状態)
   - 負けたと判定するのは、push の exit code が非 0 で、porcelain の行が `!` で始まり `[remote rejected]` か `[rejected]` を含むとき。理由の文言 (`cannot lock ref ...`・`stale info`) は判定に使わない。`[remote rejected]` は server が old-oid の照合で拒んだとき、`[rejected]` は push の前に読んだ remote の ref が期待値と違い、git が送らずに拒んだときに出る (ADR 0025)
   - それ以外の失敗 (network・認証・権限) は error の行を残し、claim を立てずにその tick では起動しない。次の tick で候補になれば試み直す

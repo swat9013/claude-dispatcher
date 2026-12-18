@@ -237,7 +237,10 @@ Cockburn『ユースケース実践ガイド』(Writing Effective Use Cases) の
 - **Scope**: dispatcher (機械システム)
 - **Level**: user-goal (sea)
 - **Trigger**: チームが、同じ issue 置き場を複数のマシンの loop で二重に起動せずに分け合いたい
-- **事前条件**: workflow 定義に、coordination board にする git remote の名前 (`coordination.remote`) が commit されている。各マシンの clone が、その名前の git remote へ push できる
+- **事前条件**:
+  - workflow 定義に、coordination board にする git remote の名前 (`coordination.remote`) が commit されている
+  - 各マシンの clone が、`coordination.remote` で指定した git remote へ push できる
+  - coordination board を共有する各マシンは system.md §4 (B4) の hostname の一意性を満たす
 - **成功保証**: 同じ作業対象に worker を起動できるのは、着手宣言を置けた 1 台だけ。落ちたマシンの作業対象は、生存報告の間隔の 3 倍の後に、生きている loop が拾い直す。生きている orphan のために同じマシンで起動し直した loop が着手宣言を引き継ぎ、生存報告を更新している間は、別のマシンは拾わない。乗っ取りの直後や、引き継ぎより先に別のマシンが着手宣言を作った場合は二重実行が起こりうる (ADR 0011・0027・0034)
 
 **Main Success Scenario**
