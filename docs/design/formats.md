@@ -537,16 +537,16 @@ issue#42  implement  1        running  5m10s  Edit internal/status/status.go
 | 受けたとき | 振る舞い |
 |---|---|
 | 1 回目 | 新しい tick と起動 (再起動を含む) をやめ、走っている worker の終了を待って (終わり方の処理を済ませて) 止まる。待つ間も周期ごとに突き合わせ (tick の手順 1) だけを撃ち、終端になった作業対象の worker は止める。走っていなければ直ちに止まる。再起動待ちの claim は error の行を残して捨てる |
-| 2 回目 | 走っている worker の process group に SIGTERM を送り、5s で終わらなければ SIGKILL を送る。worker が終わったら group に残った process も SIGKILL で止め、`after_run` を撃ち、`stopped` の `end` 行を書いて止まる。SIGKILL を送れず claude が終わっていない worker は待たない (下の「止められない worker」) |
+| 2 回目 | 走っている worker の process group に SIGTERM を送り、5s で終わらなければ SIGKILL を送る。worker が終わったら group に残った process も SIGKILL で止め、`after_run` を撃ち、`stopped` の `end` 行を書いて止まる。SIGKILL を送れず claude の終了通知を受けていない worker は待たない (下の「止められない worker」) |
 
-**止められない worker**: 止めるとき (stall・上限時間・終端・2 回目の停止要求) に SIGKILL を送れず、claude が終わっていなければ (system.md §7)、claude が終わるまで次のとおりにする。
+**止められない worker**: 止めるとき (stall・上限時間・終端・2 回目の停止要求) に SIGKILL を送れず、claude が終わっていなければ (system.md §7)、loop が claude の終了通知を受けるまで次のとおりにする。
 
 - `after_run` を撃たず、worker log の `result` も読まない。`end` の行は書かない (worker は終わっていない)
 - signal を送れなかった理由を別の行に分けず、`error` の行 `claude を止められない (pid <pid>, workspace <path>): 終わるまで workspace を残し、終わりを確かめず再起動もしない: <signal を送れなかった理由>` を 1 行書く
-- claim は段階 `stopping` のまま残る (状態 file と `status` には、claude が終わるまで段階 `unstopped` で出し、pid と workspace を載せて要対処に並べる。§7)。同じ作業対象は起動せず、workspace は掃除せず、並列の枠を 1 つ使い続ける
-- 停止要求の後も、claude が終わるまではその worker の終了を待たない。loop の終了までに claude が終わらなければ、`error` の行 `claude を止められないまま止まる (pid <pid>, workspace <path>)` を書く
+- claim は段階 `stopping` のまま残る (状態 file と `status` には、終了通知を受けるまで段階 `unstopped` で出し、pid と workspace を載せて要対処に並べる。§7)。同じ作業対象は起動せず、workspace は掃除せず、並列の枠を 1 つ使い続ける
+- 停止を決める時点までに終了通知を受けていなければ、その worker を待たず、`error` の行 `claude の終了を確認できずに止まる (workspace <path>)` を書く。生存を断定せず、pid はこの行に載せない。着手宣言と生存報告は残す (system.md §9)
 
-claude が後で終われば、停止要求の後でも worker の終了を待ち、止めた worker が終わったときと同じく、`after_run` を撃ち、`result` を読み、止められて終わったなら `stopped` の `end` 行を書いて claim を解き、stall・上限時間で止めようとしたなら終わりを確かめる (上の worker の 1 回分の手順 4)。その後の loop の終了では、上の `claude を止められないまま止まる` の行を書かない。停止を決めた後、worker の終わりが届く前に claude が終わったときは、pid を書かずに `error` の行 `止められなかった claude は終わったが、after_run を待たずに止まる (workspace <path>)` を書く。
+終了通知を受けたら、状態 file と `status` は `stopping` に戻し、`unstopped` の要対処を消す。停止要求の後でも `after_run` が済んで worker の終わりが届くまで待つ。この通知では `end` を書かない。worker が止められて終わったら `stopped` の `end` 行を書いて claim を解き、stall・上限時間で止めようとしたなら終わりを確かめる (上の worker の 1 回分の手順 4。乗っ取られた場合は system.md §7)。
 
 **orphan**: 前の loop が起動した claude が、その loop の止まった後も生きているもの (system.md §7)。止められないまま止まった loop と、落ちた loop が残す。
 
@@ -604,7 +604,7 @@ loop の今の状態を、表示のためだけに書き出す (system.md §9)�
 | `next_tick_at` | 次の tick の予定。停止要求の後は `null` |
 | `max_concurrent` | 直近の tick が採った並列上限 (§6 の tick の手順 3)。最初の tick の前は起動時の値 (`--max-concurrent`。省けば 1)。この key を足す前の版が書いた状態 file には無い |
 | `last_tick` | 直近の tick。`result` が `error` なら `error` に理由 (事前検査の失敗 — workflow 定義の誤り・scope key の食い違い・観測の失敗 — を含む)。まだ tick が無ければ `null` |
-| `workers[].phase` | `running` (走っている) / `stopping` (止めている) / `unstopped` (SIGKILL を送れず claude が終わっていない。claude が終わるまで終わりを待たず、確かめも再起動も workspace の削除もしない) / `verifying` (終わり方を確かめ待ち) / `waiting_retry` (再起動待ち) |
+| `workers[].phase` | `running` (走っている) / `stopping` (止めている) / `unstopped` (SIGKILL を送れず claude の終了通知をまだ受けていない。受けるまで終わりを待たず、確かめも再起動も workspace の削除もしない) / `verifying` (終わり方を確かめ待ち) / `waiting_retry` (再起動待ち) |
 | `workers[].pid`・`workers[].workspace` | `unstopped` の claim の claude の pid と workspace の path。ほかの段階では無い |
 | `workers[].started_at` | 今の attempt の worker を起動した時刻。起動の前 (再起動待ち) は `null` |
 | `workers[].retry_at` | `waiting_retry` の backoff が明ける時刻。停止要求の後に失敗した claim は再起動を予定しないので、無い |
@@ -642,7 +642,7 @@ issue#46  implement  1        unstopped      12m03s
 打ち切り issue#43 (implement): label を外して trigger から外し、1 周期待ってから付け直すと解ける
 曖昧な CL worktree-issue-7: cl#52, cl#53
 起動しない trigger fix-ci: action の先頭の /fix が見つからない (plugin・repo の .claude・~/.claude の skill と command)
-止められない issue#46: claude (pid 4242) が終わっていない。workspace /path/to/workspaces/issue-46。その pid の claude を止めると、loop が後始末して解ける (loop が先に止まれば、次の loop が orphan として扱う)
+止められない issue#46: claude (起動時の pid 4242) の終了は未確認。workspace /path/to/workspaces/issue-46。loop が先に止まれば、次の loop が orphan を確かめる
 orphan issue#45: 前の loop の claude がまだ動いている。終わるのを待つか、claude の pid (log.jsonl のこの作業対象の直近の start の行) を止める。止めても残れば、worker log (state_dir の workers/issue-45.log) を開いている process を lsof で探して止める
 使用率を読めない: rate_limit_event の形式が変わった。dispatcher を上げて loop を起動し直す
 ```
@@ -650,7 +650,7 @@ orphan issue#45: 前の loop の claude がまだ動いている。終わるの�
 - 見出しは 3 行まで。1 行目は loop の状態と scope key と版: loop が生きていれば `● loop 稼働中` (停止要求の後は `● loop 停止待ち`)、`alive.lock` を取れれば `○ loop なし`。版は scope key に続けて ` · <version>` (状態 file の `version`) を出す。commit は出さない (状態 file と log.jsonl で読める)。`○ loop なし` のとき (状態 file の版は止まった loop のもの) と、状態 file に `version` が無いとき (版を足す前の版が書いた状態 file) は出さない
 - 2 行目は `次の tick <時刻>` (停止要求の後は `次の tick なし`)・`並列上限 <n>` (状態 file の `max_concurrent`)・`直近の tick <時刻> ok · 候補 <n>` を ` · ` で繋ぐ。直近の tick が error なら `直近の tick <時刻> error: <理由>`。`loop なし` のときは次の tick と並列上限の欄を出さない。状態 file に `max_concurrent` が無ければ (足す前の版が書いた状態 file) 並列上限の欄を出さない。出す欄が無ければ 2 行目を出さない
 - 3 行目は usage limit の使用率: `使用率 5 時間 41% · 週 81% (閾値 80%) · 起動を止めている · 11/14 07:00 に再開`。閾値が 100 でない window にだけ `(閾値 <n>%)` を付け、閉じている間だけ後ろの 2 欄を出す。観測の無い window は `未観測`。`loop なし` のときは出さない
-- `loop なし` のときは見出しだけを出す (状態 file が残っていても、worker と打ち切りは loop の memory と一緒に消えている)。段階が `unstopped` の claim も描かない: 状態 file は止まった loop が最後に書いた記録で、その後に claude が終わったかを `status` は確かめられない (生死を確かめられるのは worker log の flock だけで、§6 の orphan)。終わった claude の pid を今のものとして描くと、古い状態を今のものと読ませる。残った claude の pid と workspace は、log.jsonl の §6 の `error` の行 (`claude を止められないまま止まる`) で読む
+- `loop なし` のときは見出しだけを出す (状態 file が残っていても、worker と打ち切りは loop の memory と一緒に消えている)。段階が `unstopped` の claim も描かない: 状態 file は止まった loop が最後に書いた記録で、その後に claude が終わったかを `status` は確かめられない (生死を確かめられるのは worker log の flock だけで、§6 の orphan)。終わった claude の pid を今のものとして描くと、古い状態を今のものと読ませる。終了未確認の workspace は、log.jsonl の §6 の `error` の行 (`claude の終了を確認できずに止まる`) で読む
 - 状態 file が無ければ、見出しの 2 行目は `記録なし`
 - 見出しの後に空行を挟み、セクションを空行で区切って並べる。セクションの 1 行目はセクション名と件数の後に罫線を引く
 - `workers <n>`: claim の表。列見出しの行 (作業対象・trigger・attempt・段階・経過・活動) の後に claim を 1 行ずつ並べる。claim が無ければ列見出しも出さない

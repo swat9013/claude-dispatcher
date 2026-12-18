@@ -214,8 +214,12 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
    - 止めた worker が止められて終われば claim を解く。止める前に worker が終わっていた (stall・上限時間で止まったか、自分で終わった) ときは、止めなかった worker と同じく終わりを確かめる (worker の 1 回分の手順 5)
    - worker を止めようとして SIGKILL を送れず、claude がまだ終わっていなければ、worker は終わりの代わりに「止められない」ことを loop へ知らせ、claude が終わるのを待ち続ける。loop はその間、worker は終わっていないものとして扱う。`after_run` を撃たず、終わりを確かめず、再起動もせず、workspace も消さない。claude がその workspace と session を使い続けうるので、後始末と次の attempt が claude と重ならないようにする
    - その claim は「止めている」段階のまま持ち続ける。claim を持つので、同じ作業対象は候補にならず、workspace は掃除されない。並列の枠も 1 つ使い続ける (claude が走り続けうるため)
-   - claude が後で終われば、worker はそのとき終わりを 1 回だけ送る (`after_run` を撃ち、終わり方を返す)。loop はそれを止めている worker の終わりとして受ける。worker の終わりは、止められないときも含めて 1 回しか届かない
-   - loop の停止は、claude が終わるまではその worker の終わりを待たない (claude がいつ終わるか分からず、待つと止まれなくなる)。claude が終わった後は、ほかの worker と同じく終わり (`after_run` の後) を待つ。worker は claude が終わったことを、終わりとは別に loop が読める形で渡す (pid を見に行くと、再利用された pid を claude と取り違える)。loop の終了までに claude が終わらなければ、claude を残したまま止まることを error として log に残す。残った claude は orphan になる (下の「orphan」)。loop は起動し直してよい。orphan が終わるまで、次の loop はその workspace を残し、その作業対象で起動しない。急ぐなら、人が log の pid の claude (と worker log を受け継いだ子孫) を止める
+   - **止められなかった claude の終了通知**。worker は「止められない」と知らせた後に claude の終了を確認したときだけ、後始末に入る前に独立した `worker.Event` で知らせる。claim はこの通知を「止めている」段階で受け、同じ段階で並列の枠を保つ
+   - worker は `after_run` の後、終わり方を `Ended` で 1 回だけ送る。loop はこのとき初めて、止めている worker の終わりとして扱う
+   - 停止要求の後も、loop は終了通知を受けた worker の `Ended` を待つ。ほかの worker を待つ間に通知を受けたものも含む
+   - 待つ worker がなくなり loop の停止を決めた時点で、「止められない」と知らされたまま終了通知を受けていない worker は待たない。実際には claude が既に終わっていても、後始末は保証しない
+   - loop は停止判断・終了のログ・状態 file・着手宣言と生存報告の後片付け (§9) に同じ受信状態を使う。停止を決めた後に生死を調べ直さない。pid は再利用されるため、生死の判定に使わない。未受信なら終了未確認と記録し、生き残った claude は次の loop が orphan として確かめる
+   - 見直し条件 (停止判断) — 終了通知を受けた worker の後始末を待たずに loop が停止要求で止まった件数。1 件でもあれば待つ worker の決め方を見直す
    - **orphan**: どの claim にも無い workspace について、前の loop が起動した claude (orphan) が生きているかを tick ごとに確かめる。止められないまま loop が止まった場合と、loop が落ちた場合 (claude は process group を分けて起動し、stdout を file で渡すので、loop と一緒には止まらない) の両方に当たる
      - process の生死は pid でなく、その process が受け継いだ fd の flock で確かめる (pid を見に行くと、再利用された pid を claude と取り違える)。loop は claude の stdout (worker log) の fd に排他の flock を掛けてから起動し、claude はその fd を受け継ぐ。共有の flock を待たずに取れなければ orphan が生きている。印の file は workspace に置かない (hooks が作る worktree の中では untracked な file になる)
      - claude の子孫がその fd を受け継げば、子孫が終わるまで生きているとみなす (子孫もその workspace を使い続けうる)。fd を受け継がずに残った子孫は扱わない
@@ -403,21 +407,22 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - 置き直しの結果は loop が受け取りきれなければ捨て (置き直し自体は止めない)、捨てた数を残す
   - 停止要求の後も、loop が止まるまで置き直す (worker の終わりを待つ間に死んだとみなされないため)。止まるときに消す
   - 起動時の確認の後に起動を失敗させたときも、置いた生存報告を消す
-  - 止められない claude (§7) を残して止まるときと、orphan のために引き継いだ着手宣言 (§7) の orphan がまだ生きているときは、その作業対象の着手宣言も自分の生存報告も消さない。claude が作業を続けうるので、生存報告を途絶えさせ、他のマシンの loop には間隔の 3 倍を待ってから死を判定させる (生存報告を消すと、持ち主の生存報告の無い着手宣言としてすぐに乗っ取られうる)
+  - 止められなかった claude の終了通知 (§7) を受けずに止まるときと、orphan のために引き継いだ着手宣言 (§7) の orphan がまだ生きているときは、その作業対象の着手宣言も自分の生存報告も消さない。claude が作業を続けうるので、生存報告を途絶えさせ、他のマシンの loop には間隔の 3 倍を待ってから死を判定させる
+  - 見直し条件 (停止時の受信状態) — §7 の停止判断と合わせて見直す
 - **loop は自分では起き直さない** (ADR 0006)
   - 起動し直した loop は、外部 store と workspace から続きを拾う
 - **停止は 2 段にする**
   - 1 回目の SIGINT / SIGTERM / SIGHUP
     - 新しい起動と再起動待ちをやめる
-    - 走っている worker の終了を待って止まる
-  - 2 回目: 走っている worker の process group を止め、`after_run` を撃ってから止まる
+    - 走っている worker の終了を待って止まる (止められないときは §7 の終了通知に従う)
+  - 2 回目: 走っている worker の process group を止め、`after_run` を撃ってから止まる (止められないときは §7 の終了通知に従う)
   - loop が死んでも claude は止まらず、orphan として残る (§7)。次に起動した loop は、orphan が終わるまでその workspace を残して起動せず、終われば、trigger に当たったままの作業対象を再び拾う
 - **loop の画面が第一の観測点**
   - 見出し・`workers`・`要対処`・`ログ` のセクションに分けて描き直す
   - 見出しは loop の状態 (稼働中・停止待ち) と scope key と loop の binary の版、並列上限、次の tick の時刻、直近の tick の結果と error
   - 見出しに usage limit の使用率を出す。閉じている間は、理由と再開の時刻も出す
   - `workers` は claim の表 (作業対象・trigger・attempt・段階・経過・stream の最新の活動)。最新の活動は表の列で見るので、`ログ` には活動の行を出さない
-  - `要対処` は人の手当てを待つもの (打ち切り・曖昧な CL・起動しない trigger・止められない worker (SIGKILL を送れず claude が終わっていない claim。段階は unstopped)・orphan・読めない `rate_limit_event`)。無ければ出さない
+  - `要対処` は人の手当てを待つもの (打ち切り・曖昧な CL・起動しない trigger・止められない worker (SIGKILL を送れず claude の終了通知をまだ受けていない claim。段階は unstopped)・orphan・読めない `rate_limit_event`)。無ければ出さない
   - stdout が端末のときだけ色を付ける。`status` も同じ描画を使う
 - **別の端末からは `status` で見る**。loop が state dir に書き出す状態 file を読む
   - 状態 file は表示のためだけの痕跡で、loop は読み戻さない
