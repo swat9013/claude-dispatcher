@@ -114,6 +114,7 @@ dispatcher は、状態の意味を定めない。issue の label が何を表�
 - **ref は scope dir (formats.md §1) の 1 段の下に置く**。着手宣言は作業対象ごとに 1 本 (`refs/dispatcher/<scope dir>/claims/<作業対象>`)、生存報告は loop ごとに 1 本 (`refs/dispatcher/<scope dir>/loops/<loop 名>`)。どちらも空の tree の commit を指し、形式の版・持ち主の loop 名・生存報告の間隔は commit message に書く (綴りは formats.md §12)
 - **loop 名は `<hostname を無害化したもの>-<乱数 8 hex>`** で、起動ごとに新しくする。無害化は scope dir と同じ規則 (formats.md §1)。起動し直した loop を、前の loop と別の持ち主として扱う (前の loop の着手宣言を、落ちた loop のものとして片付ける)
 - (B4) 運用者は、同じ coordination board を共有する別々のマシンに、無害化した後も異なる hostname を付ける。
+  - 同じマシンで起動し直したときに死の判定を待たずに引き継げる条件は §7 (B8) を引く。
 - (B5) 無害化した hostname が重複するマシン間では、着手宣言による二重起動の防止を保証しない。
   - hostname が重複すると、一方の loop が他方の生きている loop を同じマシンの旧 loop とみなし、orphan のための引き継ぎで着手宣言を置き換えうる (§7、ADR 0027)。
 - **先着は条件付きの push で決める**。候補を起動するときは、着手宣言を「ref が無いときだけ作る」で push し、通った loop だけが claim を立てて worker を起動する。負けたら claim を立てず、log に行を残すだけにする (他のマシンが作業しているのは正常な状態)
@@ -211,7 +212,7 @@ trigger は、作業対象に対する述語と action の組。workflow 定義�
   - 完了した作業対象は trigger から外れているので、再び当たらない
   - 当たったまま残った作業対象は、retry (§7) が扱う
 
-- 見直し条件: `log.jsonl` で `earlier_trigger` の `recheck_skip` の後に、同じ tick で同じ対象・trigger の `start` が出た件数。1 件でもあれば、起動直前に trigger の宣言順を確かめる規則を見直す
+- 見直し条件: `log.jsonl` の `reason` が `earlier_trigger` の `recheck_skip` ごとに、その tick を締めくくる `tick.launched` に同じ `target` が載った件数。1 件でもあれば、起動直前に trigger の宣言順を確かめる規則を見直す。同じ loop の記録を行順に読み、次の `tick` 行を使う。対応する `tick` 行が残っていない場合は集計から外す
 
 ## 7. 起動・retry・打ち切り
 
@@ -231,7 +232,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
    - claude が後で終われば、worker はそのとき終わりを 1 回だけ送る (`after_run` を撃ち、終わり方を返す)。loop はそれを止めている worker の終わりとして受ける。worker の終わりは、止められないときも含めて 1 回しか届かない
    - loop の停止は、claude が終わるまではその worker の終わりを待たない (claude がいつ終わるか分からず、待つと止まれなくなる)。claude が終わった後は、ほかの worker と同じく終わり (`after_run` の後) を待つ。worker は claude が終わったことを、終わりとは別に loop が読める形で渡す (pid を見に行くと、再利用された pid を claude と取り違える)。loop の終了までに claude が終わらなければ、claude を残したまま止まることを error として log に残す。残った claude は orphan になる (下の「orphan」)。loop は起動し直してよい。orphan が終わるまで、次の loop はその workspace を残し、その作業対象で起動しない。急ぐなら、人が log の pid の claude (と worker log を受け継いだ子孫) を止める
    - **orphan**
-     - (B1) loop は、止められないまま loop が止まった場合と loop が落ちた場合の両方について、前の loop が起動した claude (orphan) の生死を tick ごとに確かめる。対象は、claim の無い workspace の作業対象と、直前の tick で生存を確認した作業対象 (起動直前に見つけた orphan も含む) のうち、claim の無いもの
+     - (B1) loop は、止められないまま loop が止まった場合と loop が落ちた場合の両方について、前の loop が起動した claude (orphan) の生死を tick ごとに確かめる。対象は、claim の無い workspace の作業対象と、生存を最後に確認してから終了を確認していない作業対象 (起動直前に見つけた orphan も含む) のうち、claim の無いもの
+     - (B6) tick の初めの orphan の確かめを飛ばすか、確かめに失敗したときは、生きていた orphan の集合を次の tick に持ち越す
      - loop が落ちても claude が止まらないのは、claude の process group を分け、stdout を file で渡すため
      - process の生死は pid でなく、その process が受け継いだ fd の flock で確かめる (pid を見に行くと、再利用された pid を claude と取り違える)。loop は claude の stdout (worker log) の fd に排他の flock を掛けてから起動し、claude はその fd を受け継ぐ。共有の flock を待たずに取れなければ orphan が生きている。印の file は workspace に置かない (hooks が作る worktree の中では untracked な file になる)
      - claude の子孫がその fd を受け継げば、子孫が終わるまで生きているとみなす (子孫もその workspace を使い続けうる)。fd を受け継がずに残った子孫は扱わない
@@ -272,7 +274,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
 - 自分の知る版より新しい版の ref があれば、その tick は候補を起動せず、再起動も待ち直させる。走っている worker は止めない。要対処に出す。新しい版の ref がある間は、死んだ loop の判定・掃除と orphan のための引き継ぎもしない (読めない形の生存報告を死んだとみなさないため)
 - 死んだ loop (§4) の着手宣言のうち、その tick の候補の起動で乗っ取らなかったものと、死んだ loop の生存報告を、候補の起動の後に消す。消すときの push に負けたら (他の loop が先に消したか乗っ取った)、何も書かずに読み飛ばす。ただし、この tick で生存を確認した orphan の作業対象は掃除から除く
 - **orphan のための引き継ぎ**。候補の起動を終えたら、この tick で生存を確認した orphan ごとに、次の条件で着手宣言を自分の名前にする。起動直前の確かめで見つけた orphan も含む
-  - 死んだ loop の宣言は旧 sha を期待値にして置き換える。同じマシンの別の loop 名なら死の判定を待たない (ADR 0027)
+  - (B7) 生きている orphan のために死んだ loop の着手宣言を引き継ぐときは、旧 sha を期待値にして置き換える
+  - (B8) 生きている orphan のために別の loop の着手宣言を引き継ぐとき、持ち主の loop 名と自分の loop 名で、無害化後の hostname 部分の綴りが一致すれば、同じマシンの旧 loop とみなし、死の判定を待たない (ADR 0027)
   - (B2) 生きている orphan の作業対象に着手宣言が無ければ、loop は「無いときだけ作る」で push する (ADR 0034)
   - (B3) 生きている orphan のための条件付き作成で別の loop に先を越されたら、loop はその push で相手の着手宣言を上書きも削除もしない (ADR 0034)
   - 自分の宣言、別のマシンで生きている loop の宣言、持ち主を読めない宣言はそのままにする
@@ -408,7 +411,7 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - worker は repo を編集できるので、自分が次に起動される trigger を書き換えうる
   - dispatcher はこれを防がない (ADR 0009)
 
-- 見直し条件: `log.jsonl` の `tick.blocked` に載った trigger で、同じ tick に `start` が出た件数。1 件でもあれば、事前検査で落ちた trigger を起動から外す規則を見直す
+- 見直し条件: 置かない (`log.jsonl` の `tick.launched` には新規起動の作業対象だけが載り、trigger と再起動は載らない。`start` は worker が起動してから記録され、起動・再起動を決めた tick を示さないため、`tick.blocked` に載った trigger で同じ tick に起動・再起動を決めた件数を数えられない)
 
 ## 9. 駆動
 
