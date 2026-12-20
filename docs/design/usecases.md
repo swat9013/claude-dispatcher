@@ -175,7 +175,7 @@ Cockburn『ユースケース実践ガイド』(Writing Effective Use Cases) の
 - **Level**: user-goal (sea)
 - **Trigger**: 運用者が dispatcher を止めたい (端末を閉じる・binary を更新する・使うのをやめる)
 - **事前条件**: loop が走っている
-- **成功保証**: 新しい worker が起動しない。止めた時点の worker は、終わったか止められたか、止められずに claude が残ったかが log に残っている。止められた作業対象は、trigger に当たったままなら、次に起動した loop が再び拾える
+- **成功保証**: 新しい worker が起動しない。止めた時点の worker は、終わったか止められたか、止められずに claude の終了が未確認かが log に残っている。止められた作業対象は、trigger に当たったままなら、次に起動した loop が再び拾える
 
 **Main Success Scenario**
 
@@ -192,8 +192,13 @@ Cockburn『ユースケース実践ガイド』(Writing Effective Use Cases) の
   - 1b1. 1 回目の停止要求と同じく step 2 へ進む。画面は見えないので、止まったことは別の端末の `status` で確かめる
 - **3a.** 運用者が worker の終わりを待てず、もう一度停止を求めた
   - 3a1. loop は走っている worker の process group を止め、hooks を撃ち、止めた作業対象を log に残して step 4 へ進む
-  - 3a2. SIGKILL を送れず claude が終わらない worker は、claude が終わるまで hooks を撃たず、終わりも待たない。loop が止まるまでに claude が終われば、3a1 と同じく hooks を撃って log に残す。終わらなければ、loop は claude の pid と workspace を error として log に残して step 4 へ進む。残った claude は orphan になる。運用者は loop を起動し直してよい。次の loop は orphan が終わるまでその workspace を残し、その作業対象で worker を起動しない。急ぐなら運用者がその pid を止める (system.md §7)
-  - 3a3. 止められた worker が途中まで書いた成果は、workspace と remote branch に残る。次に起動した loop は、trigger に当たったままなら同じ workspace で続きから始める
+  - 3a2. 止められた worker が途中まで書いた成果は、workspace と remote branch に残る。次に起動した loop は、trigger に当たったままなら同じ workspace で続きから始める
+- **3b.** stall・上限時間・終端・2 回目の停止要求で SIGKILL を送れなかった
+  - 3b1. loop が停止を決めるまでに claude の終了通知を受けた場合、loop は step 3 で、その worker が後始末を終えて終了するまで待つ (停止要求の前に受けた通知と、ほかの worker を待つ間に受けた通知を含む)
+  - 3b2. 待つ worker がいなくなり停止を決めた時点で、loop は終了通知が未受信の worker ごとに終了未確認と workspace を log に残し、step 4 へ進む
+  - 3b3. 運用者は loop を起動し直してよい
+  - 3b4. 次の loop は orphan が終わるまでその workspace を残す (system.md §7)
+  - 3b5. 次の loop は orphan が終わるまでその作業対象で worker を起動しない (system.md §7)
 
 ## UC-7 trigger と action を 1 件で確かめる (単発起動)
 

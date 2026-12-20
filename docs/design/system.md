@@ -31,6 +31,8 @@ CLI の subcommand は、役割で 3 群に分かれる。
 | worker (LLM) | ← 起動される / → stream | loop の子 process。action を実行し、結果は外部 store と workspace に残す。loop へは stream (進行の event) を流すだけで、問い合わせの往復は持たない |
 | 人間 | → | workflow 定義を書き、triage と、自分の手に残した merge を行う。機械システムとの接点は次のものだけ<br>- `loop` の起動と停止<br>- loop の画面・`status`・log の読み<br>- `doctor` |
 
+- 見直し条件: 置かない (CLI・worker・人・外部 store の責務の切り方を比較できる量が実行記録に無い)
+
 ## 2. 全体図
 
 ```
@@ -54,6 +56,8 @@ CLI の subcommand は、役割で 3 群に分かれる。
         └─ 状態 file・log を書く ──▶ status / loop の画面
 ```
 
+- 見直し条件: 置かない (図は各節の規則と接点を示す。見直しは規則を持つ節の条件に従う)
+
 ## 3. 解く問題と解き方
 
 issue や CL を起点に無人で作業を回す機構は、次の 4 つの失敗に陥りやすい。
@@ -72,6 +76,8 @@ issue や CL を起点に無人で作業を回す機構は、次の 4 つの失�
   - 起動し直した loop は外部 store を読み直すので、drift は tick を跨いで残らない
 - **起動は trigger の宣言で決定的に決める**。判断する役を別に置かないので、往復は生まれない
 - **判断が要ること (見送る・人へ返す) は action が行う**。判断の根拠は成果物 (CL 説明文・コメント) に残す
+
+- 見直し条件: 置かない (以前の判断と起動時の外部 store の状態を対にした記録が無く、食い違いによる誤起動を数えられない)
 
 ## 4. 状態の表現
 
@@ -120,6 +126,8 @@ dispatcher は、状態の意味を定めない。issue の label が何を表�
 - **attempt と打ち切りは loop ごとに数え、マシンを跨いで共有しない**。打ち切った作業対象は、claim を解くので着手宣言も消える。マシン A が打ち切った作業対象を、マシン B の loop が attempt 1 から拾い直しうる
 - **試運転 (§9) は coordination board を読みも書きもしない**。他のマシンの loop が持つ作業対象も、起動するはずの作業対象として示しうる
 
+- 見直し条件: 置かない (状態ごとの置き場・書き手・寿命の割り当てを比較できる量が実行記録に無い)
+
 ## 5. 機械と LLM の線
 
 | 主体 | やってよいこと | やらないこと |
@@ -134,6 +142,8 @@ dispatcher は、状態の意味を定めない。issue の label が何を表�
 - **workflow 定義の loud な検査** (§8): 誤りを黙って通さない
 
 誤った trigger が起こしうる最悪の事態は「当たるべきでない作業対象へ worker を起動すること」で、その先で何をするかは action の文面が決める。
+
+- 見直し条件: 置かない (実行記録だけでは、外部 store の書き込みや見送りの判断を担った主体を特定できない)
 
 ## 6. trigger
 
@@ -199,6 +209,8 @@ trigger は、作業対象に対する述語と action の組。workflow 定義�
   - 完了した作業対象は trigger から外れているので、再び当たらない
   - 当たったまま残った作業対象は、retry (§7) が扱う
 
+- 見直し条件: `log.jsonl` の `reason` が `earlier_trigger` の `recheck_skip` ごとに、その tick を締めくくる `tick.launched` に同じ `target` が載った件数。1 件でもあれば、起動直前に trigger の宣言順を確かめる規則を見直す。同じ loop の記録を行順に読み、次の `tick` 行を使う。対応する `tick` 行が残っていない場合は集計から外す
+
 ## 7. 起動・retry・打ち切り
 
 SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打ち切りが、どの出来事でどう遷移するか (と、遷移を置かない組み合わせの理由) は [`statechart.puml`](statechart.puml) が正本。本節は、遷移の条件と効果を決める規則を持つ。
@@ -214,8 +226,12 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
    - 止めた worker が止められて終われば claim を解く。止める前に worker が終わっていた (stall・上限時間で止まったか、自分で終わった) ときは、止めなかった worker と同じく終わりを確かめる (worker の 1 回分の手順 5)
    - worker を止めようとして SIGKILL を送れず、claude がまだ終わっていなければ、worker は終わりの代わりに「止められない」ことを loop へ知らせ、claude が終わるのを待ち続ける。loop はその間、worker は終わっていないものとして扱う。`after_run` を撃たず、終わりを確かめず、再起動もせず、workspace も消さない。claude がその workspace と session を使い続けうるので、後始末と次の attempt が claude と重ならないようにする
    - その claim は「止めている」段階のまま持ち続ける。claim を持つので、同じ作業対象は候補にならず、workspace は掃除されない。並列の枠も 1 つ使い続ける (claude が走り続けうるため)
-   - claude が後で終われば、worker はそのとき終わりを 1 回だけ送る (`after_run` を撃ち、終わり方を返す)。loop はそれを止めている worker の終わりとして受ける。worker の終わりは、止められないときも含めて 1 回しか届かない
-   - loop の停止は、claude が終わるまではその worker の終わりを待たない (claude がいつ終わるか分からず、待つと止まれなくなる)。claude が終わった後は、ほかの worker と同じく終わり (`after_run` の後) を待つ。worker は claude が終わったことを、終わりとは別に loop が読める形で渡す (pid を見に行くと、再利用された pid を claude と取り違える)。loop の終了までに claude が終わらなければ、claude を残したまま止まることを error として log に残す。残った claude は orphan になる (下の「orphan」)。loop は起動し直してよい。orphan が終わるまで、次の loop はその workspace を残し、その作業対象で起動しない。急ぐなら、人が log の pid の claude (と worker log を受け継いだ子孫) を止める
+   - **止められなかった claude の終了通知**。worker は「止められない」と知らせた後に claude の終了を確認したときだけ、後始末に入る前に独立した `worker.Event` で知らせる。claim はこの通知を「止めている」段階で受け、同じ段階で並列の枠を保つ
+   - worker は `after_run` の後、終わり方を `Ended` で 1 回だけ送る。loop はこのとき初めて、止めている worker の終わりとして扱う
+   - 停止要求の後も、loop は終了通知を受けた worker の `Ended` を待つ。ほかの worker を待つ間に通知を受けたものも含む
+   - 待つ worker がなくなり loop の停止を決めた時点で、「止められない」と知らされたまま終了通知を受けていない worker は待たない。実際には claude が既に終わっていても、後始末は保証しない
+   - loop は停止判断・終了のログ・状態 file・着手宣言と生存報告の後片付け (§9) に同じ受信状態を使う。停止を決めた後に生死を調べ直さない。pid は再利用されるため、生死の判定に使わない。未受信なら終了未確認と記録し、生き残った claude は次の loop が orphan として確かめる
+   - 見直し条件 (停止判断) — 終了通知を受けた worker の後始末を待たずに loop が停止要求で止まった件数。1 件でもあれば待つ worker の決め方を見直す
    - **orphan**: どの claim にも無い workspace について、前の loop が起動した claude (orphan) が生きているかを tick ごとに確かめる。止められないまま loop が止まった場合と、loop が落ちた場合 (claude は process group を分けて起動し、stdout を file で渡すので、loop と一緒には止まらない) の両方に当たる
      - process の生死は pid でなく、その process が受け継いだ fd の flock で確かめる (pid を見に行くと、再利用された pid を claude と取り違える)。loop は claude の stdout (worker log) の fd に排他の flock を掛けてから起動し、claude はその fd を受け継ぐ。共有の flock を待たずに取れなければ orphan が生きている。印の file は workspace に置かない (hooks が作る worktree の中では untracked な file になる)
      - claude の子孫がその fd を受け継げば、子孫が終わるまで生きているとみなす (子孫もその workspace を使い続けうる)。fd を受け継がずに残った子孫は扱わない
@@ -383,6 +399,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - worker は repo を編集できるので、自分が次に起動される trigger を書き換えうる
   - dispatcher はこれを防がない (ADR 0009)
 
+- 見直し条件: 置かない (`log.jsonl` の `tick.launched` には新規起動の作業対象だけが載り、trigger と再起動は載らない。`start` は worker が起動してから記録され、起動・再起動を決めた tick を示さないため、`tick.blocked` に載った trigger で同じ tick に起動・再起動を決めた件数を数えられない)
+
 ## 9. 駆動
 
 - **loop が tick を周期ごとに回す**
@@ -403,21 +421,22 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - 置き直しの結果は loop が受け取りきれなければ捨て (置き直し自体は止めない)、捨てた数を残す
   - 停止要求の後も、loop が止まるまで置き直す (worker の終わりを待つ間に死んだとみなされないため)。止まるときに消す
   - 起動時の確認の後に起動を失敗させたときも、置いた生存報告を消す
-  - 止められない claude (§7) を残して止まるときと、orphan のために引き継いだ着手宣言 (§7) の orphan がまだ生きているときは、その作業対象の着手宣言も自分の生存報告も消さない。claude が作業を続けうるので、生存報告を途絶えさせ、他のマシンの loop には間隔の 3 倍を待ってから死を判定させる (生存報告を消すと、持ち主の生存報告の無い着手宣言としてすぐに乗っ取られうる)
+  - 止められなかった claude の終了通知 (§7) を受けずに止まるときと、orphan のために引き継いだ着手宣言 (§7) の orphan がまだ生きているときは、その作業対象の着手宣言も自分の生存報告も消さない。claude が作業を続けうるので、生存報告を途絶えさせ、他のマシンの loop には間隔の 3 倍を待ってから死を判定させる
+  - 見直し条件 (停止時の受信状態) — §7 の停止判断と合わせて見直す
 - **loop は自分では起き直さない** (ADR 0006)
   - 起動し直した loop は、外部 store と workspace から続きを拾う
 - **停止は 2 段にする**
   - 1 回目の SIGINT / SIGTERM / SIGHUP
     - 新しい起動と再起動待ちをやめる
-    - 走っている worker の終了を待って止まる
-  - 2 回目: 走っている worker の process group を止め、`after_run` を撃ってから止まる
+    - 走っている worker の終了を待って止まる (止められないときは §7 の終了通知に従う)
+  - 2 回目: 走っている worker の process group を止め、`after_run` を撃ってから止まる (止められないときは §7 の終了通知に従う)
   - loop が死んでも claude は止まらず、orphan として残る (§7)。次に起動した loop は、orphan が終わるまでその workspace を残して起動せず、終われば、trigger に当たったままの作業対象を再び拾う
 - **loop の画面が第一の観測点**
   - 見出し・`workers`・`要対処`・`ログ` のセクションに分けて描き直す
   - 見出しは loop の状態 (稼働中・停止待ち) と scope key と loop の binary の版、並列上限、次の tick の時刻、直近の tick の結果と error
   - 見出しに usage limit の使用率を出す。閉じている間は、理由と再開の時刻も出す
   - `workers` は claim の表 (作業対象・trigger・attempt・段階・経過・stream の最新の活動)。最新の活動は表の列で見るので、`ログ` には活動の行を出さない
-  - `要対処` は人の手当てを待つもの (打ち切り・曖昧な CL・起動しない trigger・止められない worker (SIGKILL を送れず claude が終わっていない claim。段階は unstopped)・orphan・読めない `rate_limit_event`)。無ければ出さない
+  - `要対処` は人の手当てを待つもの (打ち切り・曖昧な CL・起動しない trigger・止められない worker (SIGKILL を送れず claude の終了通知をまだ受けていない claim。段階は unstopped)・orphan・読めない `rate_limit_event`)。無ければ出さない
   - stdout が端末のときだけ色を付ける。`status` も同じ描画を使う
 - **別の端末からは `status` で見る**。loop が state dir に書き出す状態 file を読む
   - 状態 file は表示のためだけの痕跡で、loop は読み戻さない
@@ -431,6 +450,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - 1 tick 分の読み直し・事前検査・trigger の評価までを通し、起動する直前で止めて、起動するはずの作業対象と trigger を示す
   - open な一覧は、起動時の確認で読んだものがあればそれを snapshot に使う (tick の「workflow 定義を読み直してから snapshot を作る」順の例外。snapshot のために一覧を読み直さないため)
   - state dir に何も書かない。coordination board を読みも書きもしない (§4)
+
+- 見直し条件: `log.jsonl` の `error` が示す、生存報告の置き直しの結果を読まずに捨てた件数。1 件でもあれば、置き直しの結果を loop が受け取る規則を見直す
 
 ## 10. worker に渡すもの
 
@@ -447,6 +468,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - 作業規約は、各 project の workflow 定義の共通 prompt が持つ
   - 例: レビューの通し方・人への引き渡しの書き方・残タスクを起票するときの label・gh の撃ち方
 
+- 見直し条件: 保存期間内の transcript を対象とした監査で、`log.jsonl` の `start.session_id` から対応する transcript を一意に特定できなかった件数。1 件でもあれば、session id の発行と worker への受け渡しを見直す
+
 ## 11. 配布と外部依存
 
 - **CLI は Go の単一 binary**。`go install`・GitHub Releases・Homebrew tap `swat9013/tap` の cask の 3 経路で、macOS / Linux に配る (ADR 0003 / 0007)
@@ -462,6 +485,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - `cl.approved` に action を当てている (merge を worker に任せうる)
   - CL 側の trigger に、head branch の pattern・label・同じ repo の branch のどの絞り込みも無い (人の CL や fork の CL に worker を送りうる)
 
+- 見直し条件: 同じ release tag・OS・アーキテクチャについて、GitHub Releases と Homebrew cask から導入した binary の `--version` の実行記録で、版または commit が一致しなかった件数。1 件でもあれば、release と tap 更新の結び付けを見直す
+
 ## 12. スコープ外
 
 - **merge 後の deploy**
@@ -474,6 +499,8 @@ SPEC §7・§8・§16 の状態機械を土台にする。claim の段階と打�
   - Jira は Jira Cloud の issue 置き場だけを扱う。Jira に CL 置き場は無いので、`cl:` で GitHub か GitLab の CL 置き場をかならず宣言する。project の CL 置き場はちょうど 1 つ (ADR 0015)
   - Jira Data Center / Server は扱わない (acli が Jira Cloud だけを扱う)
 - **1 つの Jira project を複数の repo で分けて回す区分** (component・JQL・board): 1 つの Jira project は 1 本の loop と 1 つの実装 repo で回す。同じ project の 2 本目の loop は scope key の lock で止まる (§9)
+
+- 見直し条件: 置かない (範囲外の機能に対する需要や取り込む効果は、現行の実行記録から測れない)
 
 ## 13. CLI の seam
 
@@ -530,3 +557,5 @@ CLI の中で、呼び出し側から中身を隠す部品と、差し替えの�
   - 本番の adapter は git、テストの adapter は ref と条件付きの更新だけを持つ in-memory。black-box テストは PATH の git の stub で、git に渡す引数を確かめる
   - 起動時の確認 (formats.md §12) と `doctor` は、remote を解いて読めるかを確かめるだけなので、この口を通さず git の `coord.Remote` を直に撃つ
 - **trigger の評価は、正規化した作業対象だけを見る**。adapter の生の応答を覗かない (SPEC §11.2)
+
+- 見直し条件: 置かない (provider を追加したときの変更範囲や、差し替えの口の適否は、コード差分で確認する判断であり、実行記録から測れない)
