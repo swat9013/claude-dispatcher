@@ -25,7 +25,7 @@ repos:
       - id: actionlint
         # actionlint は PATH の shellcheck で run: の script も検査する。hook 環境に版を固定した shellcheck を入れ、
         # 手元の有無と CI の runner に入っている版に結果を左右させない
-        additional_dependencies: [github.com/wasilibs/go-shellcheck/cmd/shellcheck@v0.11.1]
+        additional_dependencies: [github.com/wasilibs/go-shellcheck/cmd/shellcheck@v0.12.0]
   # Go の hook は go コマンド経由で撃つ。go.mod の toolchain directive の版の Go が動き、手元と CI で版が揃う
   # (`language: golang` は pre-commit が専用の GOROOT と GOTOOLCHAIN=local を立てるので toolchain directive が効かない)
   - repo: local
