@@ -14,7 +14,7 @@ import (
 	"github.com/swat9013/claude-dispatcher/internal/workflow"
 )
 
-// open な一覧が古いときの再起動と打ち切りの解除 (formats.md §6 の「再起動」と tick の手順 5)。一覧の検索は書き込みの直後に
+// open な一覧が古いときの再起動と打ち切りの解除 (formats.md §6 の「再起動」と tick の手順 4)。一覧の検索は書き込みの直後に
 // 古い結果を返しうるので、再起動と打ち切りの解除は置き場からの読み直しで確かめる。
 
 // staleTicks は、tick ごとに open な一覧と置き場からの読み直しが別々のものを返す loop。issue#1 の worker は起動すると

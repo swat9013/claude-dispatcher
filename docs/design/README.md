@@ -61,6 +61,7 @@ entity に付けた印は、その entity の正本がどこにあるかを表�
    2. 同じ scope key で loop B を起動する。loop A がまだ動いていれば、scope key の lock で loop B は起動時に止まる (project 1 ─ 0..1 loop)
    3. loop B は起動時に終端の作業対象の workspace を掃除する。`issue#44` は open なので残す。`issue#44` が `implement` に当たったままなら、新しい claim (attempt 1) が立ち、同じ workspace の path で起動する。`issue#45` の打ち切りは消えているので、当たっていれば再び候補になる
    4. 別の場合: loop A が `issue#46` の worker の claude を止められないまま止まった (か、loop A が落ちた)。claim は loop A の記憶と一緒に消えるが、claude (orphan) は workspace `issue-46` を使い続ける。loop B の tick は、claim の無い workspace `issue-46` の orphan が生きているのを見て、`issue#46` が終端でも workspace を消さず、trigger に当たっていても claim を立てない。coordination board を指していれば、loop A の残した `issue#46` の着手宣言を、旧 sha を期待値にした置き換えで loop B の名前に引き継ぎ (claim は立てない)、別のマシンの loop に乗っ取らせない。orphan は claim でも打ち切りでもないので、作業対象 1 ─ 0..1 claim の多重度は崩れない
+      - 別のマシンが先に宣言を消していれば、loop B は「無いときだけ作る」で宣言を置く。成功すれば同じく claim は立てずに守る。別のマシンが先に作ったら、その宣言と worker は残り、orphan と作業が重なりうる
    5. orphan が終わる。次の tick から `issue#46` は普通の掃除と候補の扱いに戻り (引き継いだ着手宣言は候補の起動の前に消す)、終端なら workspace を消し、当たっていれば claim (attempt 1) が立つ
 
 4. **境界: マシンを跨いだ分担** (`coordination.remote: origin`)
