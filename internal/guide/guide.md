@@ -35,7 +35,7 @@ claude-dispatcher は、tracker (GitHub・GitLab・Jira Cloud) の issue と CL 
      - 同じ coordination board を共有するマシンには、それぞれ異なるホスト名を付ける。ホスト名は小文字にし、英数字・ピリオド・アンダースコア・ハイフン以外の文字をアンダースコアに置き換えて比較する。この比較でホスト名が重複するマシン間では、同じ作業対象で worker が重ならないことを保証できない
      - 作業対象ごとに、先に着手宣言を置けた loop だけが worker を起動する。branch・CL・tracker には書かない
      - loop を回す各マシンの clone から、その remote へ push できる必要がある (認証は clone の git の設定をそのまま使う)。読む URL と書く URL が 1 本ずつの同じ URL の remote を指す (`pushurl` を別の repo に向けた remote や、URL が複数の remote は起動時に落ちる。その clone では別の remote 名を足して指す)。ssh の remote は、passphrase や host key の確認を出さない ssh (`ssh -o BatchMode=yes`) で撃つので、agent か鍵の設定で prompt なしに通るようにしておく。`core.sshCommand`・`GIT_SSH_COMMAND`・`GIT_SSH` のどれかを設定していれば、dispatcher は何も足さずにその設定を使う。push は `--no-verify` で撃つので、実装 repo の pre-push hook は通らない
-     - 落ちたマシンの着手宣言が残っていれば、生きている loop が生存報告の間隔 (`polling.interval` と 1 分の長いほう) の 3 倍を待って作業対象を拾い直す
+     - 着手宣言が残っていれば、生きている loop は持ち主を死んだと判定してから作業対象を拾い直す。持ち主の生存報告があれば、その報告の更新を最後に見てから (初めて見た場合も含む)、報告に書かれた間隔の 3 倍を待つ。生存報告が無ければ、その着手宣言を初めて見てから、拾う側の生存報告の間隔 (`polling.interval` と 1 分の長いほう) の 3 倍を待つ
      - 落ちた loop の claude (orphan) がまだ動いている作業対象の扱いは、[orphan が残ったとき](#orphan-が残ったとき) を見る
      - network が切れたマシンが戻ったとき、着手宣言を乗っ取られていれば、その作業対象の worker は止まる
      - network が切れたマシンが戻ったとき、着手宣言を乗っ取られた作業対象は `要対処` に出る
@@ -115,9 +115,11 @@ workflow 定義に誤りがあれば、試運転・`loop` の起動・`doctor` �
        - 引き継ぎが届かず旧宣言が残っていれば、別のマシンの loop は旧持ち主を死んだと判定した後の起動判定で拾いうる
        - 着手宣言が残っていなければ、別のマシンの loop は次の起動判定で拾いうる
      - orphan の claude が作業を続けうるときは、どの場合も別のマシンの loop と作業が重なりうる
-     - 括弧の中が orphan は終わったと言う行 (`引き継ぎの結果が分からず、orphan は終わっていた`・`orphan は終わったが消せなかった`) なら、orphan は終わっているので作業は重ならない。その後どうなるかは行ごとに次のとおり
-       - `引き継ぎの結果が分からず、orphan は終わっていた`: 引き継ぎが coordination board に届いていれば、止まった loop の名前で着手宣言が残り、生存報告の間隔の 3 倍の後に生きている loop がその作業対象を拾うか着手宣言を消すまで、その作業対象は起動されない。このとき、生きている loop が他に無ければ、loop を起動し直すと、その loop (loop 名は起動ごとに新しい) が拾うか消す。生きている loop が他にあれば、起動し直しても早くは拾われず、待てば拾われるので、することは無い
-       - `orphan は終わったが消せなかった`: 着手宣言が coordination board に残る。起動し直した loop (loop 名は起動ごとに新しい) にも他のマシンの loop にも、持ち主の死んだ着手宣言に見え、orphan が終わっているので引き継がれない。生存報告の間隔の 3 倍の後に生きている loop がそれを消すまで、その作業対象は起動されない。生きている loop が他に無ければ、loop を起動し直すと、その loop が消す。生きている loop が他にあれば、起動し直しても早くは消えないので、することは無い
+     - 括弧の中が orphan は終わったと言う行なら、着手宣言が残る場合がある
+       - `引き継ぎの結果が分からず、orphan は終わっていた` の場合は、引き継ぎが coordination board に届いていれば着手宣言が残る
+       - `orphan は終わったが消せなかった` の場合は、着手宣言が残る
+       - 停止時に、止められず終了通知が届いていない worker や、引き継ぎの対象で最後の確認時に生きていた orphan がいれば、止まった loop の生存報告も残る。ほかに残す理由が無ければ生存報告は消す
+       - 着手宣言が残った場合、生きている loop は持ち主を死んだと判定してから、作業対象を拾うか宣言を消す。判定までの待ち時間は生存報告の有無で変わる (上の「導入の流れ」の 2)。生きている loop が無ければ、loop を起動し直す
    - worker が途中まで書いた成果は workspace と remote branch に残る
    - 作業対象が trigger に当たったままなら、次に起動した loop が同じ workspace で worker を起動し直す。session は新しく、attempt も 1 から数え直す。前の成果を拾わせるなら、共通 prompt にそう書く
 3. 使うのをやめるなら、`paths --json` が返す `state_dir` と `workspace_root` を消す (workspace が worktree なら、消した後に clone で `git worktree prune` を撃つ)。tracker の label は残る
